@@ -101,10 +101,10 @@ class HighwaySoundEngine {
       this.oscSub = this.ctx.createOscillator();
 
       if (this.engineType === 'rotary') {
-        // High-pitch, buzzy triangular-sawtooth rotary note
+        // High-pitch, buzzy triangular-sawtooth rotary note with high harmonics
         this.oscPrimary.type = 'sawtooth';
-        this.oscSecondary.type = 'triangle';
-        this.oscSub.type = 'sawtooth';
+        this.oscSecondary.type = 'sawtooth';
+        this.oscSub.type = 'triangle';
       } else if (this.engineType === 'vtec') {
         // Crisp 4-cylinder naturally aspirated note
         this.oscPrimary.type = 'sawtooth';
@@ -114,8 +114,8 @@ class HighwaySoundEngine {
         // Secondary VTEC resonance filter & gain for crossover scream
         this.vtecFilter = this.ctx.createBiquadFilter();
         this.vtecFilter.type = 'bandpass';
-        this.vtecFilter.frequency.setValueAtTime(2800, now);
-        this.vtecFilter.Q.setValueAtTime(4.0, now);
+        this.vtecFilter.frequency.setValueAtTime(3200, now);
+        this.vtecFilter.Q.setValueAtTime(5.5, now);
 
         this.vtecGain = this.ctx.createGain();
         this.vtecGain.gain.setValueAtTime(0.0, now);
@@ -126,17 +126,17 @@ class HighwaySoundEngine {
           this.vtecGain.connect(this.engineGain);
         }
       } else {
-        // Turbocharged inline-6: Deep heavy throaty rumble
+        // Turbocharged inline-6: Deep heavy throaty rumble with sub-bass foundation
         this.oscPrimary.type = 'sawtooth';
         this.oscSecondary.type = 'sawtooth';
-        this.oscSub.type = 'triangle';
+        this.oscSub.type = 'sawtooth';
       }
 
-      // Turbo spool whistle generator for turbo cars
+      // Turbo spool whistle generator ONLY for turbo cars (Rotary sequential turbo and GT-R twin turbo)
       if (this.engineType === 'rotary' || this.engineType === 'turbo') {
         this.oscTurbo = this.ctx.createOscillator();
         this.oscTurbo.type = 'sine';
-        this.oscTurbo.frequency.setValueAtTime(1200, now);
+        this.oscTurbo.frequency.setValueAtTime(1400, now);
 
         this.turboGain = this.ctx.createGain();
         this.turboGain.gain.setValueAtTime(0.0, now);
@@ -211,64 +211,67 @@ class HighwaySoundEngine {
     // Calculate base fundamental pitch frequency
     let fundamentalHz = 40;
     if (this.engineType === 'rotary') {
-      // Rotary: 3 ignition events per rotor revolution, buzzes high (60Hz to 480Hz)
-      fundamentalHz = 55 + rpmNorm * 380;
+      // Rotary: 3 rotor faces per eccentric shaft revolution, high-pitch raspy buzz (62Hz to 495Hz)
+      fundamentalHz = 62 + rpmNorm * 433;
     } else if (this.engineType === 'vtec') {
-      // 4-cylinder: 2 ignition events per crank rev (45Hz to 360Hz)
-      fundamentalHz = 45 + rpmNorm * 320;
+      // 4-cylinder naturally aspirated (44Hz to 355Hz)
+      fundamentalHz = 44 + rpmNorm * 311;
     } else {
-      // Inline-6: 3 ignition events per crank rev, deeper low end (38Hz to 310Hz)
-      fundamentalHz = 38 + rpmNorm * 270;
+      // Inline-6: 3 ignition events per crank rev with deep low-end rumble (36Hz to 285Hz)
+      fundamentalHz = 36 + rpmNorm * 249;
     }
 
     // Apply frequency smoothly
-    this.oscPrimary.frequency.setTargetAtTime(fundamentalHz, now, 0.035);
+    this.oscPrimary.frequency.setTargetAtTime(fundamentalHz, now, 0.03);
 
     if (this.oscSecondary) {
       // Harmonics
       const secondHarmonic =
         this.engineType === 'rotary'
-          ? fundamentalHz * 1.5
+          ? fundamentalHz * 1.5 // Characteristic rotary tri-lobe harmonic
           : this.engineType === 'turbo'
-          ? fundamentalHz * 2.0
+          ? fundamentalHz * 2.0 // Deep even-order straight-six harmonic
           : fundamentalHz * 1.33;
-      this.oscSecondary.frequency.setTargetAtTime(secondHarmonic, now, 0.035);
+      this.oscSecondary.frequency.setTargetAtTime(secondHarmonic, now, 0.03);
     }
 
     if (this.oscSub) {
-      const subHarmonic = fundamentalHz * 0.5;
-      this.oscSub.frequency.setTargetAtTime(subHarmonic, now, 0.04);
+      const subHarmonic = this.engineType === 'rotary' ? fundamentalHz * 3.0 : fundamentalHz * 0.5;
+      this.oscSub.frequency.setTargetAtTime(subHarmonic, now, 0.035);
     }
 
     // Engine Filter cutoff shifts with RPM & Throttle load
-    const loadBonus = throttle * 600;
-    const filterCutoff = 350 + rpmNorm * 2600 + loadBonus;
-    this.engineFilter.frequency.setTargetAtTime(filterCutoff, now, 0.04);
+    const loadBonus = throttle * 750;
+    const filterCutoff =
+      this.engineType === 'rotary'
+        ? 500 + rpmNorm * 3200 + loadBonus // Brighter high-end rasp for rotary
+        : 340 + rpmNorm * 2500 + loadBonus;
+    this.engineFilter.frequency.setTargetAtTime(filterCutoff, now, 0.035);
 
-    // VTEC Crossover Behavior (Civic Screamer)
+    // VTEC Crossover Behavior (Civic Screamer - Dramatic Cam Switch at 5,800 RPM)
     if (this.engineType === 'vtec' && this.vtecGain && this.vtecFilter) {
       const isVtec = rpm >= 5800;
       if (isVtec) {
-        // VTEC high-cam scream engagement
-        const vtecIntensity = Math.min(1.0, (rpm - 5800) / 2800) * (0.3 + throttle * 0.7);
-        this.vtecGain.gain.setTargetAtTime(0.25 * vtecIntensity, now, 0.03);
-        this.vtecFilter.frequency.setTargetAtTime(2600 + rpmNorm * 1800, now, 0.03);
+        // Dramatic VTEC high-cam induction roar engagement
+        const vtecIntensity = Math.min(1.0, 0.4 + ((rpm - 5800) / 2800) * 0.6) * (0.4 + throttle * 0.6);
+        this.vtecGain.gain.setTargetAtTime(0.42 * vtecIntensity, now, 0.02);
+        this.vtecFilter.frequency.setTargetAtTime(3200 + rpmNorm * 1600, now, 0.02);
       } else {
-        this.vtecGain.gain.setTargetAtTime(0.0, now, 0.05);
+        this.vtecGain.gain.setTargetAtTime(0.0, now, 0.04);
       }
     }
 
-    // Turbo Spool Whistle & Blow-off Valve (BOV) Check
+    // Turbo Spool Whistle & Blow-off Valve (BOV) Check (Only for Turbo & Rotary cars)
     if (this.oscTurbo && this.turboGain) {
       const boostNorm = Math.min(1.0, Math.max(0, boostPsi / 18.0));
-      const turboWhistleFreq = 1800 + boostNorm * 3800 + rpmNorm * 1200;
-      this.oscTurbo.frequency.setTargetAtTime(turboWhistleFreq, now, 0.06);
+      const turboWhistleFreq = 2000 + boostNorm * 4200 + rpmNorm * 1400;
+      this.oscTurbo.frequency.setTargetAtTime(turboWhistleFreq, now, 0.05);
 
-      const turboVol = boostNorm * (0.04 + throttle * 0.08);
-      this.turboGain.gain.setTargetAtTime(turboVol, now, 0.05);
+      const turboVol = boostNorm * (0.05 + throttle * 0.12);
+      this.turboGain.gain.setTargetAtTime(turboVol, now, 0.04);
 
       // Detect Throttle Lift-Off under Boost -> Trigger Blow-Off Valve Flutter
-      if (this.prevThrottle > 0.6 && throttle < 0.2 && this.prevBoost > 6.0) {
+      if (this.prevThrottle > 0.55 && throttle < 0.2 && this.prevBoost > 4.5) {
         this.playBlowOffValveFlutter(this.prevBoost);
         this.playExhaustBackfire();
         if (onBackfireCallback) onBackfireCallback();
@@ -293,9 +296,14 @@ class HighwaySoundEngine {
     this.prevThrottle = throttle;
     this.prevBoost = boostPsi;
 
-    // Master Engine Volume based on throttle load
+    // Master Engine Volume based on throttle load and rotary idle brap modulation
     if (!this.isLimiterActive) {
-      const baseGain = 0.18 + throttle * 0.22 + rpmNorm * 0.15;
+      let baseGain = 0.2 + throttle * 0.24 + rpmNorm * 0.16;
+      if (this.engineType === 'rotary' && rpm < 1350) {
+        // Rotary idle brap rhythm pulse
+        const brapLope = 0.85 + Math.sin(now * 38) * 0.25;
+        baseGain *= brapLope;
+      }
       this.engineGain.gain.setTargetAtTime(baseGain, now, 0.03);
     }
   }
@@ -332,19 +340,19 @@ class HighwaySoundEngine {
     this.isLimiterActive = false;
   }
 
-  // Blow-Off Valve Compressor Surge Flutter ("tsu-tsu-tsu-tsu")
-  public playBlowOffValveFlutter(boostLevel = 12) {
+  // Blow-Off Valve Compressor Surge Flutter ("tsu-tsu-tsu-tsu-tsu")
+  public playBlowOffValveFlutter(boostLevel = 14) {
     if (!this.ctx || this.isMuted) return;
     try {
       const now = this.ctx.currentTime;
-      const pulseCount = 4;
-      const pulseDuration = 0.06;
+      const pulseCount = 5;
+      const pulseDuration = 0.055;
 
       for (let i = 0; i < pulseCount; i++) {
-        const pulseTime = now + i * 0.07;
-        const decay = Math.pow(0.65, i);
+        const pulseTime = now + i * 0.065;
+        const decay = Math.pow(0.62, i);
 
-        // Filtered high-pressure hiss burst
+        // Filtered high-pressure surge hiss burst
         const bufferSize = Math.floor(this.ctx.sampleRate * pulseDuration);
         const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -357,11 +365,11 @@ class HighwaySoundEngine {
 
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(3200 - i * 300, pulseTime);
-        filter.Q.setValueAtTime(5.0, pulseTime);
+        filter.frequency.setValueAtTime(3600 - i * 380, pulseTime);
+        filter.Q.setValueAtTime(5.5, pulseTime);
 
         const gain = this.ctx.createGain();
-        gain.gain.setValueAtTime(0.35 * decay * Math.min(1.5, boostLevel / 10), pulseTime);
+        gain.gain.setValueAtTime(0.45 * decay * Math.min(1.8, Math.max(0.8, boostLevel / 9)), pulseTime);
         gain.gain.exponentialRampToValueAtTime(0.001, pulseTime + pulseDuration);
 
         noise.connect(filter);

@@ -185,15 +185,15 @@ export class HighwayEngine {
     }
   };
 
-  // Bloom Post-Processing: Tight radius & controlled strength to keep glow contained
+  // Bloom Post-Processing: Tight radius & controlled strength to keep glow contained with crisp falloff edge
   private setupPostProcessing() {
     try {
       const renderPass = new RenderPass(this.scene, this.camera);
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.42, // Strength (restrained, pinpoint glow)
-        0.18, // Radius (tightly contained around actual sources)
-        0.82 // Threshold (only genuine light sources and neon edges bloom)
+        0.22, // Strength (restrained, pinpoint glow with no large soft blobs)
+        0.06, // Radius (tightly contained right at light fixtures with crisp falloff)
+        0.88 // Threshold (only intense genuine light sources bloom)
       );
       this.bloomPass = bloomPass;
 
@@ -209,19 +209,24 @@ export class HighwayEngine {
 
   // Scene Lighting
   private setupLighting() {
-    // Ambient night sky light (Cool Cyan/Indigo base fill so road & cars have body)
-    const ambientLight = new THREE.AmbientLight('#33416b', 1.2);
+    // Ambient night sky light (Deep Midnight Indigo base fill)
+    const ambientLight = new THREE.AmbientLight('#2a3759', 1.3);
     this.scene.add(ambientLight);
 
-    // Directional moonlight from above-left (Moody Violet)
-    const moonLight = new THREE.DirectionalLight('#a78bfa', 1.1);
-    moonLight.position.set(-40, 70, 50);
+    // Directional moonlight with sharp specular highlights
+    const moonLight = new THREE.DirectionalLight('#c4b5fd', 1.3);
+    moonLight.position.set(-50, 80, 60);
     this.scene.add(moonLight);
 
-    // Crisp Roadside Rim Light (Cyan/Electric Blue)
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.8);
-    rimLight.position.set(60, 35, -45);
+    // Dynamic Roadside Rim & Wet Tarmac Reflection Light (Cyan/Electric Blue)
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.95);
+    rimLight.position.set(70, 40, -50);
     this.scene.add(rimLight);
+
+    // Under-viaduct warm sodium ground bounce
+    const groundBounce = new THREE.DirectionalLight('#f59e0b', 0.25);
+    groundBounce.position.set(0, -20, 0);
+    this.scene.add(groundBounce);
   }
 
   // Gradient Night Sky Dome & Twinkling Stars
@@ -467,6 +472,17 @@ export class HighwayEngine {
       rightCurb.position.set(0, 0.15, 8.7);
       roadTileGroup.add(rightCurb);
 
+      // Elevated highway viaduct concrete foundation beam (eliminates floating road gap)
+      const viaductGeo = new THREE.BoxGeometry(roadLength, 1.4, 18.2);
+      const viaductMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        roughness: 0.9,
+        metalness: 0.1,
+      });
+      const viaduct = new THREE.Mesh(viaductGeo, viaductMat);
+      viaduct.position.set(0, -0.65, 0);
+      roadTileGroup.add(viaduct);
+
       // Dashed lane divider markings attached directly to each looping road segment
       for (const z of dividerZ) {
         for (let x = -roadLength / 2 + 5; x < roadLength / 2; x += 11) {
@@ -537,8 +553,8 @@ export class HighwayEngine {
     rightNeonStrip.position.set(250, 0.88, 7.94);
     this.guardrails.add(rightNeonStrip);
 
-    // Support Posts & Roadside Reflectors
-    const postGeo = new THREE.BoxGeometry(0.14, 0.85, 0.14);
+    // Support Posts & Roadside Reflectors with Ground Anchors
+    const postGeo = new THREE.BoxGeometry(0.14, 1.1, 0.14);
     const postMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.9 });
     const studGeo = new THREE.BoxGeometry(0.22, 0.06, 0.16);
     const studMatCyan = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
@@ -546,11 +562,11 @@ export class HighwayEngine {
 
     for (let x = -80; x < 600; x += postInterval) {
       const pLeft = new THREE.Mesh(postGeo, postMat);
-      pLeft.position.set(x, 0.4, -8.0);
+      pLeft.position.set(x, 0.35, -8.0);
       this.guardrails.add(pLeft);
 
       const pRight = new THREE.Mesh(postGeo, postMat);
-      pRight.position.set(x, 0.4, 8.0);
+      pRight.position.set(x, 0.35, 8.0);
       this.guardrails.add(pRight);
 
       // Road Studs
@@ -566,38 +582,70 @@ export class HighwayEngine {
     this.roadGroup.add(this.guardrails);
   }
 
-  // Modern Curved Streetlights with Clean Halogen Light
+  // Modern Curved Streetlights with Solid Concrete Foundation Bases & Volumetric Light Cones
   private createStreetlight(x: number): THREE.Group {
     const group = new THREE.Group();
     group.position.set(x, 0, -8.8);
 
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.85, roughness: 0.2 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.9, roughness: 0.15 });
 
-    const poleGeo = new THREE.CylinderGeometry(0.14, 0.2, 9, 8);
+    // Solid concrete ground base
+    const baseGeo = new THREE.BoxGeometry(0.65, 0.6, 0.65);
+    const base = new THREE.Mesh(baseGeo, concreteMat);
+    base.position.y = 0.3;
+    group.add(base);
+
+    // Steel mounting flange plate
+    const flangeGeo = new THREE.BoxGeometry(0.45, 0.08, 0.45);
+    const flange = new THREE.Mesh(flangeGeo, poleMat);
+    flange.position.y = 0.64;
+    group.add(flange);
+
+    const poleGeo = new THREE.CylinderGeometry(0.14, 0.2, 8.8, 8);
     const pole = new THREE.Mesh(poleGeo, poleMat);
-    pole.position.y = 4.5;
+    pole.position.y = 5.0;
     group.add(pole);
 
     const armGeo = new THREE.BoxGeometry(0.15, 0.15, 4.2);
     const arm = new THREE.Mesh(armGeo, poleMat);
-    arm.position.set(0, 8.8, 2.0);
+    arm.position.set(0, 9.2, 2.0);
     arm.rotation.x = 0.12;
     group.add(arm);
 
-    const lampGeo = new THREE.BoxGeometry(0.6, 0.18, 1.1);
+    // Fixture Head Housing
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 1.2), poleMat);
+    housing.position.set(0, 9.15, 3.8);
+    group.add(housing);
+
+    const lampGeo = new THREE.BoxGeometry(0.42, 0.06, 1.0);
     const lampMat = new THREE.MeshBasicMaterial({ color: '#fef08a' }); // Clean halogen
     const lamp = new THREE.Mesh(lampGeo, lampMat);
-    lamp.position.set(0, 8.6, 3.8);
+    lamp.position.set(0, 9.02, 3.8);
     group.add(lamp);
 
-    const spot = new THREE.PointLight('#fef08a', 0.85, 18, 1.6);
-    spot.position.set(0, 8.2, 3.8);
+    // Volumetric Streetlight Cone (Simulating humid Tokyo night air & light cone)
+    const coneGeo = new THREE.ConeGeometry(3.8, 9.0, 12, 1, true);
+    coneGeo.translate(0, -4.5, 0);
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: '#fef08a',
+      transparent: true,
+      opacity: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+    coneMesh.position.set(0, 9.0, 3.8);
+    group.add(coneMesh);
+
+    const spot = new THREE.PointLight('#fef08a', 0.95, 22, 1.6);
+    spot.position.set(0, 8.6, 3.8);
     group.add(spot);
 
     return group;
   }
 
-  // Overpass Structures & Overhead Highway Destination Gantries with Solid Pillars
+  // Overpass Structures & Overhead Highway Destination Gantries with Solid Foundations
   private buildOverpasses() {
     for (let x = 60; x < 650; x += 140) {
       const overpass = this.createOverpassStructure(x);
@@ -615,6 +663,11 @@ export class HighwayEngine {
       roughness: 0.8,
       metalness: 0.1,
     });
+    const foundationMat = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      roughness: 0.9,
+      metalness: 0.1,
+    });
     const steelMat = new THREE.MeshStandardMaterial({
       color: '#0f172a',
       metalness: 0.9,
@@ -627,13 +680,21 @@ export class HighwayEngine {
     deck.position.set(0, 8.2, 0);
     group.add(deck);
 
-    // Support Pillars extending deep into ground foundations
+    // Support Pillars
     const pillarGeo = new THREE.CylinderGeometry(0.9, 1.1, 9.5, 12);
     const pillarLeft = new THREE.Mesh(pillarGeo, concreteMat);
     pillarLeft.position.set(0, 4.0, -11.8);
     const pillarRight = new THREE.Mesh(pillarGeo, concreteMat);
     pillarRight.position.set(0, 4.0, 11.8);
     group.add(pillarLeft, pillarRight);
+
+    // Solid concrete footing pedestals anchored to ground
+    const footingGeo = new THREE.BoxGeometry(2.8, 1.6, 2.8);
+    const footingLeft = new THREE.Mesh(footingGeo, foundationMat);
+    footingLeft.position.set(0, 0.8, -11.8);
+    const footingRight = new THREE.Mesh(footingGeo, foundationMat);
+    footingRight.position.set(0, 0.8, 11.8);
+    group.add(footingLeft, footingRight);
 
     // Safety Railings
     const railGeo = new THREE.BoxGeometry(8, 0.9, 0.2);
@@ -643,7 +704,7 @@ export class HighwayEngine {
     railTopR.position.set(0, 9.7, 16.5);
     group.add(railTopL, railTopR);
 
-    // Overhead Japanese Expressway Gantries
+    // Overhead Japanese Expressway Destination Signboards
     const signBoardGeo = new THREE.PlaneGeometry(6.5, 2.2);
     const signBoardMat = new THREE.MeshStandardMaterial({
       color: '#047857', // Expressway Green
@@ -671,21 +732,24 @@ export class HighwayEngine {
     signR.rotation.y = -Math.PI / 2;
     group.add(signR);
 
-    // Digital Speed Limit Sign ("80" circle)
-    const speedSignGeo = new THREE.CircleGeometry(0.8, 16);
-    const speedSignMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    const speedSign = new THREE.Mesh(speedSignGeo, speedSignMat);
-    speedSign.position.set(-4.03, 8.4, 0);
-    speedSign.rotation.y = -Math.PI / 2;
-    group.add(speedSign);
+    // Authentic Expressway Electronic Overhead LED Information Sign (Clean rectangular matrix box, no floating ring)
+    const matrixBoxGeo = new THREE.BoxGeometry(0.35, 1.4, 2.8);
+    const matrixBox = new THREE.Mesh(matrixBoxGeo, steelMat);
+    matrixBox.position.set(-4.03, 8.4, 0);
+    group.add(matrixBox);
 
-    const speedInner = new THREE.Mesh(
-      new THREE.CircleGeometry(0.65, 16),
-      new THREE.MeshBasicMaterial({ color: '#020617' })
-    );
-    speedInner.position.set(-4.04, 8.4, 0);
-    speedInner.rotation.y = -Math.PI / 2;
-    group.add(speedInner);
+    const matrixScreenMat = new THREE.MeshBasicMaterial({ color: '#090d16' });
+    const matrixScreen = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.2), matrixScreenMat);
+    matrixScreen.position.set(-4.21, 8.4, 0);
+    matrixScreen.rotation.y = -Math.PI / 2;
+    group.add(matrixScreen);
+
+    // LED illuminated "80" limit indicator (Crisp rectangular LED badge)
+    const ledBadgeMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+    const ledBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.7), ledBadgeMat);
+    ledBadge.position.set(-4.22, 8.4, 0);
+    ledBadge.rotation.y = -Math.PI / 2;
+    group.add(ledBadge);
 
     // Amber Caution Light
     const cautionLight = new THREE.PointLight('#f59e0b', 0.5, 14);
@@ -695,14 +759,20 @@ export class HighwayEngine {
     return group;
   }
 
-  // Passing Roadside Details
+  // Passing Roadside Details with Solid Concrete Ground Footings
   private buildRoadsideDetails() {
     const markerMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 });
     const greenMat = new THREE.MeshBasicMaterial({ color: '#10b981' });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 });
 
     for (let x = -40; x < 600; x += 45) {
       const postGroup = new THREE.Group();
       postGroup.position.set(x, 0, 8.8);
+
+      // Solid concrete footing block meeting ground/curb
+      const footing = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), concreteMat);
+      footing.position.y = 0.15;
+      postGroup.add(footing);
 
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 8), markerMat);
       post.position.y = 0.7;
@@ -716,7 +786,7 @@ export class HighwayEngine {
     }
   }
 
-  // Distant Tokyo Skyline with Concrete Foundations Anchored to Ground
+  // Distant Tokyo Skyline with Iconic Landmarks (Tokyo Tower, Bridge Towers, Neon Kanji Billboards)
   private buildTokyoSkyline() {
     const buildingMatDark = new THREE.MeshStandardMaterial({
       color: '#0e1424',
@@ -725,8 +795,8 @@ export class HighwayEngine {
     });
 
     const foundationMat = new THREE.MeshStandardMaterial({
-      color: '#131826',
-      roughness: 0.9,
+      color: '#111726',
+      roughness: 0.95,
       metalness: 0.1,
     });
 
@@ -735,7 +805,73 @@ export class HighwayEngine {
     const windowMatMagenta = new THREE.MeshBasicMaterial({ color: '#f472b6' });
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
 
-    // Midground & Background Towers
+    // 1. Distant Iconic Tokyo Tower Lattice Monument (Illuminated in warm orange/white)
+    const towerGroup = new THREE.Group();
+    towerGroup.position.set(180, 0, -110);
+
+    const towerOrangeMat = new THREE.MeshBasicMaterial({ color: '#ff4d00' });
+    const towerWhiteMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+
+    // Lower 4-leg lattice arch
+    const legGeo = new THREE.CylinderGeometry(0.5, 1.4, 45, 6);
+    const legFL = new THREE.Mesh(legGeo, towerOrangeMat);
+    legFL.position.set(-10, 22.5, -10);
+    legFL.rotation.z = -0.16;
+    const legFR = new THREE.Mesh(legGeo, towerOrangeMat);
+    legFR.position.set(10, 22.5, -10);
+    legFR.rotation.z = 0.16;
+    const legBL = new THREE.Mesh(legGeo, towerOrangeMat);
+    legBL.position.set(-10, 22.5, 10);
+    legBL.rotation.z = -0.16;
+    const legBR = new THREE.Mesh(legGeo, towerOrangeMat);
+    legBR.position.set(10, 22.5, 10);
+    legBR.rotation.z = 0.16;
+    towerGroup.add(legFL, legFR, legBL, legBR);
+
+    // Main Observatory Deck
+    const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(16, 6, 16), towerWhiteMat);
+    mainDeck.position.set(0, 48, 0);
+    towerGroup.add(mainDeck);
+
+    // Mid tower section
+    const midSection = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 6, 45, 8), towerOrangeMat);
+    midSection.position.set(0, 72, 0);
+    towerGroup.add(midSection);
+
+    // Top Special Observatory Deck
+    const topDeck = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 3.5, 5, 12), towerWhiteMat);
+    topDeck.position.set(0, 96, 0);
+    towerGroup.add(topDeck);
+
+    // Tower Spire / Antenna
+    const towerSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 1.8, 38, 8), towerOrangeMat);
+    towerSpire.position.set(0, 116, 0);
+    towerGroup.add(towerSpire);
+
+    const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 8), beaconMat);
+    towerBeacon.position.set(0, 136, 0);
+    towerGroup.add(towerBeacon);
+
+    this.sceneryGroup.add(towerGroup);
+
+    // 2. Distant Rainbow Bridge Suspension Tower
+    const bridgeGroup = new THREE.Group();
+    bridgeGroup.position.set(-80, 0, -125);
+    const bridgeTowerMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.3, metalness: 0.6 });
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 110, 3.5), bridgeTowerMat);
+    p1.position.set(-14, 55, 0);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 110, 3.5), bridgeTowerMat);
+    p2.position.set(14, 55, 0);
+    const cross1 = new THREE.Mesh(new THREE.BoxGeometry(32, 3.5, 3), bridgeTowerMat);
+    cross1.position.set(0, 45, 0);
+    const cross2 = new THREE.Mesh(new THREE.BoxGeometry(32, 3.5, 3), bridgeTowerMat);
+    cross2.position.set(0, 85, 0);
+    const cross3 = new THREE.Mesh(new THREE.BoxGeometry(32, 3.5, 3), bridgeTowerMat);
+    cross3.position.set(0, 108, 0);
+    bridgeGroup.add(p1, p2, cross1, cross2, cross3);
+    this.sceneryGroup.add(bridgeGroup);
+
+    // 3. Midground & Background Commercial High-Rise Towers
     for (let i = 0; i < 48; i++) {
       const bWidth = 14 + Math.random() * 26;
       const bHeight = 50 + Math.random() * 95;
@@ -746,10 +882,15 @@ export class HighwayEngine {
       const bZ = -48 - Math.random() * 55;
       buildingGroup.position.set(bX, 0, bZ);
 
-      // Solid ground foundation pedestal (Anchors building into ground)
-      const baseGeo = new THREE.BoxGeometry(bWidth + 3, 6, bDepth + 3);
+      // Primary stepped ground foundation plinth extending into ground
+      const subBaseGeo = new THREE.BoxGeometry(bWidth + 8, 4, bDepth + 8);
+      const subBaseMesh = new THREE.Mesh(subBaseGeo, foundationMat);
+      subBaseMesh.position.set(0, 1.0, 0);
+      buildingGroup.add(subBaseMesh);
+
+      const baseGeo = new THREE.BoxGeometry(bWidth + 4, 12, bDepth + 4);
       const baseMesh = new THREE.Mesh(baseGeo, foundationMat);
-      baseMesh.position.set(0, 3, 0);
+      baseMesh.position.set(0, 5, 0);
       buildingGroup.add(baseMesh);
 
       // Tower body
@@ -757,7 +898,7 @@ export class HighwayEngine {
         new THREE.BoxGeometry(bWidth, bHeight, bDepth),
         buildingMatDark
       );
-      towerMesh.position.set(0, bHeight / 2 + 5, 0);
+      towerMesh.position.set(0, bHeight / 2 + 8, 0);
       buildingGroup.add(towerMesh);
 
       // Lit Window Grids
@@ -780,7 +921,7 @@ export class HighwayEngine {
           const winMesh = new THREE.Mesh(winGeo, winColor);
 
           const wX = -bWidth / 2 + (c + 0.5) * (bWidth / windowCols);
-          const wY = 5 + r * 6.5;
+          const wY = 8 + r * 6.5;
           const wZ = bDepth / 2 + 0.08;
 
           winMesh.position.set(wX, wY, wZ);
@@ -788,47 +929,50 @@ export class HighwayEngine {
         }
       }
 
-      // Rooftop Antennas with Red Beacon
+      // Rooftop Antennas with Micro Red Beacon
       if (Math.random() < 0.6) {
         const spireHeight = 10 + Math.random() * 18;
         const spire = new THREE.Mesh(
           new THREE.CylinderGeometry(0.12, 0.3, spireHeight, 6),
           buildingMatDark
         );
-        spire.position.set(0, bHeight + 5 + spireHeight / 2, 0);
+        spire.position.set(0, bHeight + 8 + spireHeight / 2, 0);
         buildingGroup.add(spire);
 
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), beaconMat);
-        beacon.position.set(0, bHeight + 5 + spireHeight, 0);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), beaconMat);
+        beacon.position.set(0, bHeight + 8 + spireHeight, 0);
         buildingGroup.add(beacon);
       }
 
-      // Neon Rooftop Signs with Clean Edges
-      if (Math.random() < 0.4) {
-        const billboardGeo = new THREE.PlaneGeometry(bWidth * 0.7, 5.0);
-        const billboardMat =
-          Math.random() < 0.5
-            ? new THREE.MeshStandardMaterial({
-                color: '#06b6d4',
-                emissive: '#0891b2',
-                emissiveIntensity: 0.6,
-              })
-            : new THREE.MeshStandardMaterial({
-                color: '#ec4899',
-                emissive: '#db2777',
-                emissiveIntensity: 0.6,
-              });
+      // Neon Rooftop Signs / Authentic Japanese Commercial Billboards
+      if (Math.random() < 0.45) {
+        const billboardGeo = new THREE.PlaneGeometry(bWidth * 0.7, 5.5);
+        const neonColor =
+          i % 3 === 0 ? '#38bdf8' : i % 3 === 1 ? '#f43f5e' : '#a855f7';
+        const billboardMat = new THREE.MeshStandardMaterial({
+          color: neonColor,
+          emissive: neonColor,
+          emissiveIntensity: 0.75,
+        });
 
         const billboard = new THREE.Mesh(billboardGeo, billboardMat);
-        billboard.position.set(0, bHeight + 1, bDepth / 2 + 0.15);
+        billboard.position.set(0, bHeight + 9.5, bDepth / 2 + 0.15);
         buildingGroup.add(billboard);
+
+        // Under-billboard support frame
+        const frameMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.9 });
+        const frame1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.5, 0.2), frameMat);
+        frame1.position.set(-bWidth * 0.3, bHeight + 7.5, bDepth / 2 + 0.1);
+        const frame2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.5, 0.2), frameMat);
+        frame2.position.set(bWidth * 0.3, bHeight + 7.5, bDepth / 2 + 0.1);
+        buildingGroup.add(frame1, frame2);
       }
 
       this.sceneryGroup.add(buildingGroup);
     }
   }
 
-  // Build High-Detail 3D Player Car with Sharp Body Panel Shading & Defined Lighting
+  // Build High-Detail 3D Player Car with Sharp Body Panel Shading & Defined Lighting per Car
   private buildPlayerCar() {
     this.playerCarGroup.clear();
     this.playerWheels = [];
@@ -857,23 +1001,30 @@ export class HighwayEngine {
 
     const panelGapMat = new THREE.MeshBasicMaterial({ color: '#030712' });
 
-    // 1. Aerodynamic Lower Chassis & Sculpted Side Skirts
-    const chassisGeo = new THREE.BoxGeometry(4.4, 0.58, 1.95);
+    // Base chassis dimensions customized per car type
+    const isRotary = this.carSpecs.engineType === 'rotary';
+    const isVtec = this.carSpecs.engineType === 'vtec';
+    const isTurbo = this.carSpecs.engineType === 'turbo';
+
+    // 1. Aerodynamic Lower Chassis & Widebody Fenders
+    const chassisWidth = isTurbo ? 2.05 : isRotary ? 1.92 : 1.84;
+    const chassisLength = isVtec ? 4.1 : 4.45;
+    const chassisGeo = new THREE.BoxGeometry(chassisLength, 0.58, chassisWidth);
     const chassis = new THREE.Mesh(chassisGeo, bodyMat);
     chassis.position.y = 0.52;
     this.playerCarGroup.add(chassis);
 
     // Door cutline seams & panel relief
     const seamL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.54, 0.02), panelGapMat);
-    seamL.position.set(0.4, 0.54, -0.98);
+    seamL.position.set(0.4, 0.54, -chassisWidth / 2 - 0.01);
     const seamR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.54, 0.02), panelGapMat);
-    seamR.position.set(0.4, 0.54, 0.98);
+    seamR.position.set(0.4, 0.54, chassisWidth / 2 + 0.01);
     this.playerCarGroup.add(seamL, seamR);
 
     // Front Splitter / Air Dam
-    const splitterGeo = new THREE.BoxGeometry(0.65, 0.08, 2.05);
+    const splitterGeo = new THREE.BoxGeometry(0.65, 0.08, chassisWidth + 0.1);
     const splitter = new THREE.Mesh(splitterGeo, carbonTrimMat);
-    splitter.position.set(2.18, 0.22, 0);
+    splitter.position.set(chassisLength / 2 - 0.05, 0.22, 0);
     this.playerCarGroup.add(splitter);
 
     // Front Intercooler in Bumper Intake Grille
@@ -882,122 +1033,165 @@ export class HighwayEngine {
       metalness: 0.95,
       roughness: 0.3,
     });
-    const intercooler = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 1.1), intercoolerMat);
-    intercooler.position.set(2.12, 0.38, 0);
+    const intercoolerWidth = isTurbo ? 1.3 : isRotary ? 1.0 : 0.85;
+    const intercooler = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, intercoolerWidth), intercoolerMat);
+    intercooler.position.set(chassisLength / 2 - 0.08, 0.38, 0);
     this.playerCarGroup.add(intercooler);
 
     // Rear Aero Diffuser with Vertical Fins
-    const diffuserGeo = new THREE.BoxGeometry(0.6, 0.12, 1.85);
+    const diffuserGeo = new THREE.BoxGeometry(0.6, 0.12, chassisWidth - 0.1);
     const diffuser = new THREE.Mesh(diffuserGeo, carbonTrimMat);
-    diffuser.position.set(-2.15, 0.26, 0);
+    diffuser.position.set(-chassisLength / 2 + 0.05, 0.26, 0);
     this.playerCarGroup.add(diffuser);
 
     for (let finZ of [-0.6, -0.2, 0.2, 0.6]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.04), carbonTrimMat);
-      fin.position.set(-2.15, 0.22, finZ);
-      this.playerCarGroup.add(fin);
+      if (Math.abs(finZ) < chassisWidth / 2 - 0.15) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.04), carbonTrimMat);
+        fin.position.set(-chassisLength / 2 + 0.05, 0.22, finZ);
+        this.playerCarGroup.add(fin);
+      }
     }
 
     // Side Skirts
-    const skirtGeo = new THREE.BoxGeometry(3.0, 0.1, 0.12);
+    const skirtGeo = new THREE.BoxGeometry(2.9, 0.1, 0.12);
     const skirtL = new THREE.Mesh(skirtGeo, carbonTrimMat);
-    skirtL.position.set(0, 0.25, -1.02);
+    skirtL.position.set(0, 0.25, -chassisWidth / 2 - 0.05);
     const skirtR = new THREE.Mesh(skirtGeo, carbonTrimMat);
-    skirtR.position.set(0, 0.25, 1.02);
+    skirtR.position.set(0, 0.25, chassisWidth / 2 + 0.05);
     this.playerCarGroup.add(skirtL, skirtR);
 
-    // 2. Custom Cabin & Aero per Model
-    if (this.carSpecs.engineType === 'rotary') {
-      // Sleek Fastback RX-7 Shape
-      const cabinGeo = new THREE.BoxGeometry(2.3, 0.54, 1.62);
+    // 2. Custom Cabin, Facia & Aero per Model
+    if (isRotary) {
+      // --- ROTARY COUPE (FD3S / RX-7): Sleek, pop-up headlight sports coupe ---
+      const cabinGeo = new THREE.BoxGeometry(2.3, 0.52, 1.58);
       const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
-      cabin.position.set(-0.3, 0.96, 0);
+      cabin.position.set(-0.3, 0.94, 0);
       this.playerCarGroup.add(cabin);
 
-      // Fastback Slope
-      const slopeGeo = new THREE.BoxGeometry(1.2, 0.45, 1.58);
+      // Sleek fastback teardrop curved rear hatch
+      const slopeGeo = new THREE.BoxGeometry(1.3, 0.44, 1.52);
       const slope = new THREE.Mesh(slopeGeo, tintedGlassMat);
-      slope.position.set(-1.2, 0.82, 0);
-      slope.rotation.z = 0.35;
+      slope.position.set(-1.25, 0.80, 0);
+      slope.rotation.z = 0.36;
       this.playerCarGroup.add(slope);
 
-      // Hood air scoop
-      const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.6), carbonTrimMat);
-      scoop.position.set(0.95, 0.83, 0);
-      this.playerCarGroup.add(scoop);
-
-      // Pop-up Headlight Pods
-      const popupGeo = new THREE.BoxGeometry(0.38, 0.14, 0.42);
+      // Pop-up Headlight Pods on Hood with shutlines
+      const popupGeo = new THREE.BoxGeometry(0.42, 0.12, 0.44);
       const popL = new THREE.Mesh(popupGeo, bodyMat);
-      popL.position.set(1.72, 0.82, -0.62);
+      popL.position.set(1.68, 0.81, -0.58);
       const popR = new THREE.Mesh(popupGeo, bodyMat);
-      popR.position.set(1.72, 0.82, 0.62);
+      popR.position.set(1.68, 0.81, 0.58);
       this.playerCarGroup.add(popL, popR);
 
-      // Sleek Integrated Rear Lip Spoiler
-      const lipGeo = new THREE.BoxGeometry(0.35, 0.1, 1.75);
+      // Pop-up light pod front shutline seams
+      const seamPopL = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.46), panelGapMat);
+      seamPopL.position.set(1.68, 0.87, -0.58);
+      const seamPopR = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.46), panelGapMat);
+      seamPopR.position.set(1.68, 0.87, 0.58);
+      this.playerCarGroup.add(seamPopL, seamPopR);
+
+      // Low-profile ducktail / curved rear lip spoiler
+      const lipGeo = new THREE.BoxGeometry(0.35, 0.1, 1.72);
       const lip = new THREE.Mesh(lipGeo, bodyMat);
-      lip.position.set(-2.15, 0.86, 0);
+      lip.position.set(-2.15, 0.84, 0);
       this.playerCarGroup.add(lip);
-    } else if (this.carSpecs.engineType === 'vtec') {
-      // Hot Hatch Kanjo EK9 Style
-      const cabinGeo = new THREE.BoxGeometry(2.6, 0.64, 1.68);
+
+      // Dual polished rotary exhaust tips
+      const pipeGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.35, 8).rotateZ(Math.PI / 2);
+      const pipeL = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipeL.position.set(-2.24, 0.28, -0.55);
+      const pipeR = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipeR.position.set(-2.24, 0.28, 0.55);
+      this.playerCarGroup.add(pipeL, pipeR);
+    } else if (isVtec) {
+      // --- VTEC HATCHBACK (EK9 Civic Type-R): Compact 3-door hot hatch ---
+      const cabinGeo = new THREE.BoxGeometry(2.5, 0.65, 1.62);
       const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
-      cabin.position.set(-0.4, 1.02, 0);
+      cabin.position.set(-0.35, 1.02, 0);
       this.playerCarGroup.add(cabin);
 
-      // High Rear Carbon Wing Spoiler
-      const wingGeo = new THREE.BoxGeometry(0.45, 0.08, 1.75);
+      // Upright hatchback tailgate
+      const hatchBackGeo = new THREE.BoxGeometry(0.18, 0.58, 1.58);
+      const hatchBack = new THREE.Mesh(hatchBackGeo, tintedGlassMat);
+      hatchBack.position.set(-1.62, 0.98, 0);
+      this.playerCarGroup.add(hatchBack);
+
+      // High-mounted Type-R carbon roof wing spoiler over rear hatch
+      const wingGeo = new THREE.BoxGeometry(0.48, 0.08, 1.68);
       const wing = new THREE.Mesh(wingGeo, carbonTrimMat);
-      wing.position.set(-2.0, 1.38, 0);
-      wing.rotation.z = -0.15;
+      wing.position.set(-1.95, 1.38, 0);
+      wing.rotation.z = -0.12;
       this.playerCarGroup.add(wing);
 
-      // Wing Stems
+      // Carbon Wing Stems
       const stemGeo = new THREE.BoxGeometry(0.08, 0.3, 0.08);
       const stemL = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemL.position.set(-1.95, 1.22, -0.6);
+      stemL.position.set(-1.9, 1.22, -0.58);
       const stemR = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemR.position.set(-1.95, 1.22, 0.6);
+      stemR.position.set(-1.9, 1.22, 0.58);
       this.playerCarGroup.add(stemL, stemR);
+
+      // Single angled Spoon / N1 stainless steel cannon exhaust
+      const pipeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.4, 8).rotateZ(Math.PI / 2);
+      const pipe = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipe.position.set(-2.08, 0.28, 0.6);
+      pipe.rotation.y = 0.15;
+      this.playerCarGroup.add(pipe);
     } else {
-      // Muscular Skyline GT-R Coupe
-      const cabinGeo = new THREE.BoxGeometry(2.45, 0.58, 1.72);
+      // --- TURBO MUSCLE COUPE (R34 Midnight Phantom GT-R): Widebody RB26 monster ---
+      const cabinGeo = new THREE.BoxGeometry(2.5, 0.6, 1.76);
       const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
       cabin.position.set(-0.25, 1.0, 0);
       this.playerCarGroup.add(cabin);
 
-      // Hood vents
-      const ventL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.25), carbonTrimMat);
-      ventL.position.set(0.85, 0.82, -0.45);
-      const ventR = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.25), carbonTrimMat);
-      ventR.position.set(0.85, 0.82, 0.45);
+      // Muscular box fender flares
+      const flareGeo = new THREE.BoxGeometry(1.2, 0.42, 0.14);
+      const flareFL = new THREE.Mesh(flareGeo, bodyMat);
+      flareFL.position.set(1.4, 0.55, -1.04);
+      const flareFR = new THREE.Mesh(flareGeo, bodyMat);
+      flareFR.position.set(1.4, 0.55, 1.04);
+      const flareRL = new THREE.Mesh(flareGeo, bodyMat);
+      flareRL.position.set(-1.4, 0.55, -1.04);
+      const flareRR = new THREE.Mesh(flareGeo, bodyMat);
+      flareRR.position.set(-1.4, 0.55, 1.04);
+      this.playerCarGroup.add(flareFL, flareFR, flareRL, flareRR);
+
+      // Dual hood vents / heat extractors
+      const ventL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.26), carbonTrimMat);
+      ventL.position.set(0.9, 0.82, -0.48);
+      const ventR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.26), carbonTrimMat);
+      ventR.position.set(0.9, 0.82, 0.48);
       this.playerCarGroup.add(ventL, ventR);
 
-      // Tall GT Wing Spoiler with Endplates
-      const gtWingGeo = new THREE.BoxGeometry(0.55, 0.08, 1.9);
+      // Tall adjustable GT Wing with carbon aerofoil and vertical endplates
+      const gtWingGeo = new THREE.BoxGeometry(0.58, 0.08, 1.98);
       const gtWing = new THREE.Mesh(gtWingGeo, carbonTrimMat);
-      gtWing.position.set(-2.05, 1.32, 0);
+      gtWing.position.set(-2.08, 1.34, 0);
       gtWing.rotation.z = -0.1;
       this.playerCarGroup.add(gtWing);
 
-      const endplateGeo = new THREE.BoxGeometry(0.45, 0.25, 0.05);
+      const endplateGeo = new THREE.BoxGeometry(0.48, 0.28, 0.05);
       const endL = new THREE.Mesh(endplateGeo, carbonTrimMat);
-      endL.position.set(-2.05, 1.32, -0.95);
+      endL.position.set(-2.08, 1.34, -1.0);
       const endR = new THREE.Mesh(endplateGeo, carbonTrimMat);
-      endR.position.set(-2.05, 1.32, 0.95);
+      endR.position.set(-2.08, 1.34, 1.0);
       this.playerCarGroup.add(endL, endR);
 
-      // Wing Stems
-      const stemGeo = new THREE.BoxGeometry(0.08, 0.4, 0.08);
+      const stemGeo = new THREE.BoxGeometry(0.08, 0.42, 0.08);
       const stemL = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemL.position.set(-2.0, 1.15, -0.65);
+      stemL.position.set(-2.02, 1.15, -0.68);
       const stemR = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemR.position.set(-2.0, 1.15, 0.65);
+      stemR.position.set(-2.02, 1.15, 0.68);
       this.playerCarGroup.add(stemL, stemR);
+
+      // Titanium 4-inch single exhaust cannon with burnt tip
+      const pipeGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.42, 8).rotateZ(Math.PI / 2);
+      const pipe = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipe.position.set(-2.28, 0.28, 0.65);
+      this.playerCarGroup.add(pipe);
     }
 
-    // 3. Projector Xenon Headlights + Taillights (Calibrated crisp intensity)
+    // 3. Projector Xenon Headlights & Authentic Taillights (Calibrated crisp intensity)
     const headMat = new THREE.MeshStandardMaterial({
       color: '#f0f9ff',
       emissive: '#bae6fd',
@@ -1007,52 +1201,84 @@ export class HighwayEngine {
     const tailMat = new THREE.MeshStandardMaterial({
       color: '#ff1e42',
       emissive: '#dc2626',
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.88,
       roughness: 0.2,
     });
 
-    const headGeo = new THREE.BoxGeometry(0.12, 0.18, 0.4);
-    const headL = new THREE.Mesh(headGeo, headMat);
-    headL.position.set(2.21, 0.56, -0.66);
-    const headR = new THREE.Mesh(headGeo, headMat);
-    headR.position.set(2.21, 0.56, 0.66);
-    this.playerCarGroup.add(headL, headR);
-    this.playerHeadlights.push(headL, headR);
+    const frontX = chassisLength / 2 + 0.01;
+    const rearX = -chassisLength / 2 - 0.01;
 
-    // Front Forward Projecting Headlight Beams (Restrained intensity to avoid road blowout)
-    const headlightBeamL = new THREE.SpotLight('#e0f2fe', 1.6, 75, Math.PI / 8, 0.5);
-    headlightBeamL.position.set(2.2, 0.56, -0.66);
-    headlightBeamL.target.position.set(35, 0.0, -0.66);
+    // Headlight fixtures per car
+    if (isRotary) {
+      // Pop-up headlight front glass pods
+      const headGeo = new THREE.BoxGeometry(0.1, 0.14, 0.38);
+      const headL = new THREE.Mesh(headGeo, headMat);
+      headL.position.set(1.9, 0.81, -0.58);
+      const headR = new THREE.Mesh(headGeo, headMat);
+      headR.position.set(1.9, 0.81, 0.58);
+      this.playerCarGroup.add(headL, headR);
+      this.playerHeadlights.push(headL, headR);
+
+      // Amber bumper indicators
+      const amberMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+      const ambL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.32), amberMat);
+      ambL.position.set(frontX, 0.48, -0.68);
+      const ambR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.32), amberMat);
+      ambR.position.set(frontX, 0.48, 0.68);
+      this.playerCarGroup.add(ambL, ambR);
+    } else {
+      const headGeo = new THREE.BoxGeometry(0.12, 0.18, 0.42);
+      const headL = new THREE.Mesh(headGeo, headMat);
+      headL.position.set(frontX, 0.56, -chassisWidth * 0.35);
+      const headR = new THREE.Mesh(headGeo, headMat);
+      headR.position.set(frontX, 0.56, chassisWidth * 0.35);
+      this.playerCarGroup.add(headL, headR);
+      this.playerHeadlights.push(headL, headR);
+    }
+
+    // Forward Projecting Headlight SpotLight Beams (Tightly focused cone with crisp falloff edge)
+    const headlightBeamL = new THREE.SpotLight('#e0f2fe', 1.4, 75, Math.PI / 9.5, 0.22);
+    headlightBeamL.position.set(frontX, 0.56, -chassisWidth * 0.35);
+    headlightBeamL.target.position.set(frontX + 35, 0.0, -chassisWidth * 0.35);
     this.playerCarGroup.add(headlightBeamL);
     this.playerCarGroup.add(headlightBeamL.target);
     this.playerHeadlightBeams.push(headlightBeamL);
 
-    const headlightBeamR = new THREE.SpotLight('#e0f2fe', 1.6, 75, Math.PI / 8, 0.5);
-    headlightBeamR.position.set(2.2, 0.56, 0.66);
-    headlightBeamR.target.position.set(35, 0.0, 0.66);
+    const headlightBeamR = new THREE.SpotLight('#e0f2fe', 1.4, 75, Math.PI / 9.5, 0.22);
+    headlightBeamR.position.set(frontX, 0.56, chassisWidth * 0.35);
+    headlightBeamR.target.position.set(frontX + 35, 0.0, chassisWidth * 0.35);
     this.playerCarGroup.add(headlightBeamR);
     this.playerCarGroup.add(headlightBeamR.target);
     this.playerHeadlightBeams.push(headlightBeamR);
 
-    // Rear Taillights
-    if (this.carSpecs.engineType === 'turbo') {
-      const quadGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 12).rotateZ(Math.PI / 2);
+    // Rear Taillights per model
+    if (isTurbo) {
+      // Iconic GT-R Quad Round Taillights
+      const quadGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14).rotateZ(Math.PI / 2);
       const t1 = new THREE.Mesh(quadGeo, tailMat);
-      t1.position.set(-2.21, 0.62, -0.75);
+      t1.position.set(rearX, 0.62, -0.78);
       const t2 = new THREE.Mesh(quadGeo, tailMat);
-      t2.position.set(-2.21, 0.62, -0.48);
+      t2.position.set(rearX, 0.62, -0.50);
       const t3 = new THREE.Mesh(quadGeo, tailMat);
-      t3.position.set(-2.21, 0.62, 0.48);
+      t3.position.set(rearX, 0.62, 0.50);
       const t4 = new THREE.Mesh(quadGeo, tailMat);
-      t4.position.set(-2.21, 0.62, 0.75);
+      t4.position.set(rearX, 0.62, 0.78);
       this.playerCarGroup.add(t1, t2, t3, t4);
       this.playerTaillights.push(t1, t2, t3, t4);
+    } else if (isRotary) {
+      // Continuous full-width smoked horizontal taillight bar
+      const barGeo = new THREE.BoxGeometry(0.1, 0.14, 1.6);
+      const bar = new THREE.Mesh(barGeo, tailMat);
+      bar.position.set(rearX, 0.60, 0);
+      this.playerCarGroup.add(bar);
+      this.playerTaillights.push(bar);
     } else {
-      const tailGeo = new THREE.BoxGeometry(0.12, 0.16, 0.55);
+      // Vertical hatchback dual-tier cluster
+      const tailGeo = new THREE.BoxGeometry(0.12, 0.26, 0.42);
       const tailL = new THREE.Mesh(tailGeo, tailMat);
-      tailL.position.set(-2.21, 0.58, -0.65);
+      tailL.position.set(rearX, 0.64, -0.62);
       const tailR = new THREE.Mesh(tailGeo, tailMat);
-      tailR.position.set(-2.21, 0.58, 0.65);
+      tailR.position.set(rearX, 0.64, 0.62);
       this.playerCarGroup.add(tailL, tailR);
       this.playerTaillights.push(tailL, tailR);
     }
@@ -1066,13 +1292,13 @@ export class HighwayEngine {
     const tubeMat = new THREE.MeshBasicMaterial({ color: this.carSpecs.accentColor });
     const tubeGeo = new THREE.BoxGeometry(2.8, 0.04, 0.04);
     const tubeL = new THREE.Mesh(tubeGeo, tubeMat);
-    tubeL.position.set(0, 0.16, -0.96);
+    tubeL.position.set(0, 0.16, -chassisWidth / 2 + 0.02);
     const tubeR = new THREE.Mesh(tubeGeo, tubeMat);
-    tubeR.position.set(0, 0.16, 0.96);
+    tubeR.position.set(0, 0.16, chassisWidth / 2 - 0.02);
     this.playerCarGroup.add(tubeL, tubeR);
 
     // Subtle Ground Reflection Disc (Tightly bound underneath car body)
-    const underglowGeo = new THREE.PlaneGeometry(3.8, 1.8);
+    const underglowGeo = new THREE.PlaneGeometry(3.8, chassisWidth);
     const underglowMat = new THREE.MeshBasicMaterial({
       color: this.carSpecs.accentColor,
       transparent: true,
@@ -1083,12 +1309,13 @@ export class HighwayEngine {
     this.playerUnderglowMesh.position.set(0, 0.03, 0);
     this.playerCarGroup.add(this.playerUnderglowMesh);
 
-    // 5. Four 3D Wheels with Multi-Spoke Rims & Red Brembo Calipers
+    // 5. Four 3D Wheels with Multi-Spoke Rims & Calipers
+    const wheelOffsetZ = chassisWidth / 2;
     const wheelPositions = [
-      { x: 1.42, y: 0.35, z: -1.0 },
-      { x: 1.42, y: 0.35, z: 1.0 },
-      { x: -1.42, y: 0.35, z: -1.0 },
-      { x: -1.42, y: 0.35, z: 1.0 },
+      { x: chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ },
+      { x: chassisLength * 0.32, y: 0.35, z: wheelOffsetZ },
+      { x: -chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ },
+      { x: -chassisLength * 0.32, y: 0.35, z: wheelOffsetZ },
     ];
 
     for (const pos of wheelPositions) {
@@ -1099,13 +1326,9 @@ export class HighwayEngine {
     }
 
     // 6. Dual-Layer Fiery Exhaust Tailpipe Flame
-    const pipeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.35, 8).rotateZ(Math.PI / 2);
-    const pipe = new THREE.Mesh(pipeGeo, carbonTrimMat);
-    pipe.position.set(-2.26, 0.28, 0.58);
-    this.playerCarGroup.add(pipe);
-
+    const exhaustZ = isTurbo ? 0.65 : isRotary ? 0.55 : 0.6;
     this.playerExhaustFlame = new THREE.Group();
-    this.playerExhaustFlame.position.set(-2.7, 0.28, 0.58);
+    this.playerExhaustFlame.position.set(rearX - 0.45, 0.28, exhaustZ);
 
     const innerFlame = new THREE.Mesh(
       new THREE.ConeGeometry(0.1, 0.6, 8).rotateZ(-Math.PI / 2),
@@ -1121,7 +1344,7 @@ export class HighwayEngine {
     this.playerCarGroup.add(this.playerExhaustFlame);
 
     this.flameLight = new THREE.PointLight('#f97316', 0, 7);
-    this.flameLight.position.set(-2.7, 0.35, 0.58);
+    this.flameLight.position.set(rearX - 0.45, 0.35, exhaustZ);
     this.playerCarGroup.add(this.flameLight);
 
     // Initial Position
@@ -1129,9 +1352,12 @@ export class HighwayEngine {
     this.playerCarGroup.position.set(this.playerX, 0, this.playerZ);
   }
 
-  // Create High-Detail 3D Wheel with Rubber Tire, Spoke Rim & Red Brake Caliper
+  // Create High-Detail 3D Wheel with Rubber Tire, Custom Spoke Rims & Caliper
   private createDetailedWheel(isRightSide: boolean): THREE.Group {
     const group = new THREE.Group();
+
+    const isTurbo = this.carSpecs.engineType === 'turbo';
+    const isVtec = this.carSpecs.engineType === 'vtec';
 
     const tireMat = new THREE.MeshStandardMaterial({
       color: '#0f141f',
@@ -1140,11 +1366,12 @@ export class HighwayEngine {
     });
     const rimMat = new THREE.MeshStandardMaterial({
       color: this.carSpecs.rimColor,
-      roughness: 0.25,
-      metalness: 0.9,
+      roughness: 0.22,
+      metalness: 0.92,
     });
+    const caliperColor = isTurbo ? '#f59e0b' : '#ef4444'; // Gold Brembos on GT-R, Red on others
     const caliperMat = new THREE.MeshStandardMaterial({
-      color: '#ef4444',
+      color: caliperColor,
       roughness: 0.3,
       metalness: 0.6,
     });
@@ -1165,9 +1392,11 @@ export class HighwayEngine {
     );
     group.add(rimBarrel);
 
-    const spokeGeo = new THREE.BoxGeometry(0.04, 0.24, 0.04);
-    for (let i = 0; i < 6; i++) {
-      const angle = (i * Math.PI) / 3;
+    // Spokes (5-spoke for VTEC, 6-spoke for Turbo/Rotary)
+    const spokeCount = isVtec ? 5 : 6;
+    const spokeGeo = new THREE.BoxGeometry(0.045, 0.24, 0.04);
+    for (let i = 0; i < spokeCount; i++) {
+      const angle = (i * Math.PI * 2) / spokeCount;
       const spoke = new THREE.Mesh(spokeGeo, rimMat);
       spoke.position.set(Math.cos(angle) * 0.12, Math.sin(angle) * 0.12, isRightSide ? 0.14 : -0.14);
       spoke.rotation.z = angle;
@@ -1409,18 +1638,27 @@ export class HighwayEngine {
     if (this.flameLight) this.flameLight.intensity = 2.5;
   }
 
-  // Camera tracking fixed side / 3-quarter view with speed zoom and shake
+  // Dynamic Chase Camera with Speed FOV Warping, Acceleration Squat & Horizon Tracking
   private updateCamera(delta: number) {
-    const speedRatio = this.playerSpeed / 80;
-    const targetCamX = this.playerX - 9.0 - speedRatio * 1.5;
-    const targetCamY = 7.5 + speedRatio * 0.4;
-    const targetCamZ = 13.5;
+    const speedRatio = Math.min(1.2, this.playerSpeed / 80);
+    const accelSquat = this.throttleInput * 0.35 - this.brakeInput * 0.45;
+    
+    // Dynamic FOV speed-warp (wider angle at high speed for visceral velocity sensation)
+    const targetFov = 50 + speedRatio * 18;
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, delta * 4.0);
+    this.camera.updateProjectionMatrix();
+
+    // Camera follow offsets with smooth interpolation
+    const targetCamX = this.playerX - 9.5 - speedRatio * 1.8;
+    const targetCamY = 7.4 + speedRatio * 0.5 - accelSquat * 0.2;
+    const targetCamZ = 13.8 + (this.playerZ - 0) * 0.15;
 
     this.camera.position.x = targetCamX;
     this.camera.position.y = targetCamY + (Math.random() - 0.5) * this.cameraShake;
     this.camera.position.z = targetCamZ + (Math.random() - 0.5) * this.cameraShake;
 
-    this.camera.lookAt(this.playerX + 16, 1.0, 0);
+    // Lookahead point leads the player along their lane
+    this.camera.lookAt(this.playerX + 18 + speedRatio * 8, 1.1, this.playerZ * 0.4);
 
     if (this.cameraShake > 0) {
       this.cameraShake = Math.max(0, this.cameraShake - delta * 2.5);
