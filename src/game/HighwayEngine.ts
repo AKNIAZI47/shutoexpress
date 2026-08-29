@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { CarSpecs, HighwayHUDState, TrafficCar } from '../types';
+import { CarSpecs, HighwayHUDState, TrafficCar, CameraMode, TransmissionMode } from '../types';
 import { sound } from '../utils/audio';
 
 export interface HighwayEngineOptions {
@@ -45,6 +45,19 @@ export class HighwayEngine {
   private roadsidePropsGroup: THREE.Group = new THREE.Group();
   private trafficGroup: THREE.Group = new THREE.Group();
   private skyGroup: THREE.Group = new THREE.Group();
+  private driftParticlesGroup: THREE.Group = new THREE.Group();
+
+  // Manga Drift Smoke Particles
+  private driftParticles: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    scale: number;
+    maxScale: number;
+    life: number;
+    maxLife: number;
+  }> = [];
 
   // Road Tracking & Meshes
   private roadSegments: THREE.Mesh[] = [];
@@ -56,6 +69,8 @@ export class HighwayEngine {
   // Player Vehicle 3D Model & Dynamic Elements
   private playerCarGroup: THREE.Group = new THREE.Group();
   private playerWheels: THREE.Group[] = [];
+  private playerFrontWheels: THREE.Group[] = [];
+  private rotorMaterials: THREE.MeshStandardMaterial[] = [];
   private playerTaillights: THREE.Mesh[] = [];
   private playerHeadlights: THREE.Mesh[] = [];
   private playerHeadlightBeams: THREE.SpotLight[] = [];
@@ -66,7 +81,7 @@ export class HighwayEngine {
   private isFlameActive = false;
   private flameTimer = 0;
 
-  // Player Physics & Manual Transmission
+  // Player Physics & Transmission
   private playerX = 0; // forward position along highway
   private playerZ = 1.5; // lateral lane position (lanes: -4.5, -1.5, 1.5, 4.5)
   private targetLaneIndex = 2; // default lane (0..3)
@@ -75,8 +90,15 @@ export class HighwayEngine {
   private playerSpeed = 0; // m/s
   private maxSpeedKmhReached = 0;
   private distanceTravelledMeters = 0;
+  private lateralG = 0;
 
-  // Manual Transmission Engine State
+  // Modes & Controls
+  private cameraMode: CameraMode = 'touge';
+  private transmissionMode: TransmissionMode = 'manual';
+  private activeKeys: string[] = [];
+  private autoShiftCooldown = 0;
+
+  // Engine State
   private gear = 1;
   private rpm = 1000;
   private boostPsi = 0;
@@ -155,6 +177,7 @@ export class HighwayEngine {
     this.scene.add(this.overpassesGroup);
     this.scene.add(this.roadsidePropsGroup);
     this.scene.add(this.trafficGroup);
+    this.scene.add(this.driftParticlesGroup);
     this.scene.add(this.playerCarGroup);
 
     // 8. Audio Init
@@ -483,26 +506,118 @@ export class HighwayEngine {
       viaduct.position.set(0, -0.65, 0);
       roadTileGroup.add(viaduct);
 
-      // Dashed lane divider markings attached directly to each looping road segment
+      // Dashed lane divider markings & Raised Cat's-Eye Reflective Road Studs
+      const studGeo = new THREE.BoxGeometry(0.24, 0.08, 0.16);
+      const studMatAmber = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+      const studMatWhite = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+
       for (const z of dividerZ) {
         for (let x = -roadLength / 2 + 5; x < roadLength / 2; x += 11) {
           const dash = new THREE.Mesh(laneDashGeo, laneDashMat);
           dash.rotation.x = -Math.PI / 2;
           dash.position.set(x, 0.03, z);
           roadTileGroup.add(dash);
+
+          // Reflective Road Stud on divider
+          const stud = new THREE.Mesh(studGeo, z === 0 ? studMatAmber : studMatWhite);
+          stud.position.set(x + 2.1, 0.045, z);
+          roadTileGroup.add(stud);
         }
       }
 
-      // Edge lines
+      // Edge lines (Double Yellow Touge Divider Left & Crisp White Right)
       const leftEdgeLine = new THREE.Mesh(edgeLineGeo, edgeLineMatYellow);
       leftEdgeLine.rotation.x = -Math.PI / 2;
       leftEdgeLine.position.set(0, 0.03, -6.5);
       roadTileGroup.add(leftEdgeLine);
 
+      const leftEdgeLineInner = new THREE.Mesh(edgeLineGeo, edgeLineMatYellow);
+      leftEdgeLineInner.rotation.x = -Math.PI / 2;
+      leftEdgeLineInner.position.set(0, 0.03, -6.15);
+      roadTileGroup.add(leftEdgeLineInner);
+
       const rightEdgeLine = new THREE.Mesh(edgeLineGeo, edgeLineMatWhite);
       rightEdgeLine.rotation.x = -Math.PI / 2;
       rightEdgeLine.position.set(0, 0.03, 6.5);
       roadTileGroup.add(rightEdgeLine);
+
+      // Transverse Touge Deceleration Hazard Bars (Image 2 style - full lane red rumble stripes)
+      const hazardBarGeo = new THREE.PlaneGeometry(1.6, 12.0);
+      const hazardBarMat = new THREE.MeshStandardMaterial({
+        color: '#dc2626',
+        emissive: '#991b1b',
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+      });
+
+      // Spawn clusters of red Touge deceleration bars every 140 meters along the route
+      for (let hx = -roadLength / 2 + 35; hx < roadLength / 2; hx += 140) {
+        for (let stripe = 0; stripe < 7; stripe++) {
+          const bar = new THREE.Mesh(hazardBarGeo, hazardBarMat);
+          bar.rotation.x = -Math.PI / 2;
+          bar.rotation.z = 0.12; // Slight diagonal slant matching Image 2
+          bar.position.set(hx + stripe * 3.6, 0.032, 0);
+          roadTileGroup.add(bar);
+        }
+      }
+
+      // Touge Hazard Alternating Red/White Angled Rumble Strips (Image 2 style)
+      const rumbleWhiteMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: '#f8fafc',
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+      });
+      const rumbleRedMat = new THREE.MeshStandardMaterial({
+        color: '#dc2626',
+        emissive: '#b91c1c',
+        emissiveIntensity: 0.5,
+        roughness: 0.35,
+      });
+      const rumbleGeo = new THREE.PlaneGeometry(1.2, 0.5);
+
+      for (let rx = -roadLength / 2; rx < roadLength / 2; rx += 1.8) {
+        const isRed = Math.floor(Math.abs(rx) / 1.8) % 2 === 0;
+        const mat = isRed ? rumbleRedMat : rumbleWhiteMat;
+
+        const rL = new THREE.Mesh(rumbleGeo, mat);
+        rL.rotation.x = -Math.PI / 2;
+        rL.rotation.z = 0.28;
+        rL.position.set(rx, 0.035, -7.35);
+        roadTileGroup.add(rL);
+
+        const rR = new THREE.Mesh(rumbleGeo, mat);
+        rR.rotation.x = -Math.PI / 2;
+        rR.rotation.z = -0.28;
+        rR.position.set(rx, 0.035, 7.35);
+        roadTileGroup.add(rR);
+      }
+
+      // Japanese Asphalt Speed Stencils ("80" km/h Painted Markings on Lanes)
+      const speedStencilTex = this.createRoadSpeedStencilTexture('80');
+      const stencilGeo = new THREE.PlaneGeometry(3.6, 2.2);
+      const stencilMat = new THREE.MeshBasicMaterial({
+        map: speedStencilTex,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+
+      for (let sx = -roadLength / 2 + 60; sx < roadLength / 2; sx += 110) {
+        // Stencil on inner-left lane
+        const stL = new THREE.Mesh(stencilGeo, stencilMat);
+        stL.rotation.x = -Math.PI / 2;
+        stL.rotation.z = -Math.PI / 2;
+        stL.position.set(sx, 0.033, -1.5);
+        roadTileGroup.add(stL);
+
+        // Stencil on inner-right lane
+        const stR = new THREE.Mesh(stencilGeo, stencilMat);
+        stR.rotation.x = -Math.PI / 2;
+        stR.rotation.z = -Math.PI / 2;
+        stR.position.set(sx + 35, 0.033, 1.5);
+        roadTileGroup.add(stR);
+      }
 
       this.roadGroup.add(roadTileGroup);
       this.roadSegments.push(roadTileGroup as unknown as THREE.Mesh);
@@ -704,30 +819,17 @@ export class HighwayEngine {
     railTopR.position.set(0, 9.7, 16.5);
     group.add(railTopL, railTopR);
 
-    // Overhead Japanese Expressway Destination Signboards
-    const signBoardGeo = new THREE.PlaneGeometry(6.5, 2.2);
-    const signBoardMat = new THREE.MeshStandardMaterial({
-      color: '#047857', // Expressway Green
-      roughness: 0.4,
-      metalness: 0.5,
-      emissive: '#065f46',
-      emissiveIntensity: 0.35,
-    });
-
-    const signL = new THREE.Mesh(signBoardGeo, signBoardMat);
+    // Overhead Japanese Expressway Destination Signboards with Canvas Textures
+    const signTexL = this.createExpresswaySignTexture('首都高速 C1', 'SHUTOKO EXP', 'C1', '#047857');
+    const signMatL = new THREE.MeshBasicMaterial({ map: signTexL });
+    const signL = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.0), signMatL);
     signL.position.set(-4.02, 7.8, -3.5);
     signL.rotation.y = -Math.PI / 2;
     group.add(signL);
 
-    const signBoardBlueMat = new THREE.MeshStandardMaterial({
-      color: '#1d4ed8', // Expressway Blue
-      roughness: 0.4,
-      metalness: 0.5,
-      emissive: '#1e40af',
-      emissiveIntensity: 0.35,
-    });
-
-    const signR = new THREE.Mesh(signBoardGeo, signBoardBlueMat);
+    const signTexR = this.createExpresswaySignTexture('湾岸線 / 峠', 'WANGAN / TOUGE', 'B', '#1d4ed8');
+    const signMatR = new THREE.MeshBasicMaterial({ map: signTexR });
+    const signR = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.0), signMatR);
     signR.position.set(-4.02, 7.8, 3.5);
     signR.rotation.y = -Math.PI / 2;
     group.add(signR);
@@ -759,7 +861,7 @@ export class HighwayEngine {
     return group;
   }
 
-  // Passing Roadside Details with Solid Concrete Ground Footings
+  // Passing Roadside Details with Solid Concrete Ground Footings, Arcade Complexes & Touge Forest Trees
   private buildRoadsideDetails() {
     const markerMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 });
     const greenMat = new THREE.MeshBasicMaterial({ color: '#10b981' });
@@ -784,6 +886,169 @@ export class HighwayEngine {
 
       this.roadsidePropsGroup.add(postGroup);
     }
+
+    // Roadside Lush Touge Mountain Trees (Image 2 style)
+    for (let x = -60; x < 650; x += 22) {
+      // Left tree line behind guardrail
+      const treeL = this.createTougeTree(x + (Math.random() - 0.5) * 6, -14 - Math.random() * 8);
+      this.roadsidePropsGroup.add(treeL);
+
+      // Right tree line
+      const treeR = this.createTougeTree(x + (Math.random() - 0.5) * 6, 14 + Math.random() * 8);
+      this.roadsidePropsGroup.add(treeR);
+    }
+
+    // Iconic Japanese Arcade & Commercial Complexes ("GAME PANIC" & "SEGA TOKYO" - Image 1 style)
+    const arcade1 = this.createGamePanicArcade(85, 24);
+    const arcade2 = this.createGamePanicArcade(260, -25);
+    const arcade3 = this.createGamePanicArcade(460, 24);
+    this.roadsidePropsGroup.add(arcade1, arcade2, arcade3);
+  }
+
+  // Japanese Arcade Storefront Building ("GAME PANIC" & Katakana Crane Game - Image 1)
+  private createGamePanicArcade(x: number, z: number): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+
+    const isLeftSide = z < 0;
+    const facingZ = isLeftSide ? 1 : -1;
+
+    const buildingMat = new THREE.MeshStandardMaterial({
+      color: '#181f33',
+      roughness: 0.7,
+      metalness: 0.25,
+    });
+    const foundationMat = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      roughness: 0.95,
+    });
+
+    // Solid base plinth
+    const base = new THREE.Mesh(new THREE.BoxGeometry(26, 2, 18), foundationMat);
+    base.position.y = 1.0;
+    group.add(base);
+
+    // Multi-level Arcade Building Body
+    const body = new THREE.Mesh(new THREE.BoxGeometry(24, 22, 16), buildingMat);
+    body.position.y = 12;
+    group.add(body);
+
+    // Warm glowing ground-level glass storefront entrance
+    const entranceMat = new THREE.MeshBasicMaterial({ color: '#fef08a' }); // Golden yellow interior light
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(12, 4.5), entranceMat);
+    glass.position.set(0, 3.25, (8.05) * facingZ);
+    if (!isLeftSide) glass.rotation.y = Math.PI;
+    group.add(glass);
+
+    // "GAME PANIC" Red Marquee Canopy
+    const canopyMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4 });
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(14, 1.2, 2.5), canopyMat);
+    canopy.position.set(0, 5.8, (9.1) * facingZ);
+    group.add(canopy);
+
+    // Illuminated GAME PANIC Sign
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512;
+    signCanvas.height = 128;
+    const sCtx = signCanvas.getContext('2d')!;
+    sCtx.fillStyle = '#dc2626';
+    sCtx.fillRect(0, 0, 512, 128);
+    sCtx.fillStyle = '#ffffff';
+    sCtx.font = '900 48px sans-serif';
+    sCtx.textAlign = 'center';
+    sCtx.fillText('GAME PANIC', 256, 82);
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    const signMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.5, 1.0),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signMesh.position.set(0, 5.8, (10.36) * facingZ);
+    if (!isLeftSide) signMesh.rotation.y = Math.PI;
+    group.add(signMesh);
+
+    // Vertical Katakana Signboard "クレーンゲーム" (Crane Game / UFO Catcher)
+    const craneCanvas = document.createElement('canvas');
+    craneCanvas.width = 128;
+    craneCanvas.height = 512;
+    const cCtx = craneCanvas.getContext('2d')!;
+    cCtx.fillStyle = '#fef3c7'; // Cream background
+    cCtx.fillRect(0, 0, 128, 512);
+    cCtx.fillStyle = '#b91c1c'; // Red Japanese Katakana text
+    cCtx.font = 'bold 50px "Hiragino Kaku Gothic Pro", sans-serif';
+    cCtx.textAlign = 'center';
+    const katakana = ['ク', 'レ', '｜', 'ン', 'ゲ', '｜', 'ム'];
+    katakana.forEach((k, i) => {
+      cCtx.fillText(k, 64, 62 + i * 65);
+    });
+    const craneTex = new THREE.CanvasTexture(craneCanvas);
+    const craneSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.8, 11),
+      new THREE.MeshBasicMaterial({ map: craneTex })
+    );
+    craneSign.position.set(8.5, 12, (8.08) * facingZ);
+    if (!isLeftSide) craneSign.rotation.y = Math.PI;
+    group.add(craneSign);
+
+    // Lit upper facade windows & star badges
+    const starMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    for (let sy of [9, 14, 19]) {
+      const star = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), starMat);
+      star.position.set(-7, sy, (8.08) * facingZ);
+      if (!isLeftSide) star.rotation.y = Math.PI;
+      group.add(star);
+    }
+
+    // Japanese Vending Machine beside arcade entrance
+    const vend = this.createJapaneseVendingMachine();
+    vend.position.set(-8.5, 0, (9.0) * facingZ);
+    if (!isLeftSide) vend.rotation.y = Math.PI;
+    group.add(vend);
+
+    return group;
+  }
+
+  // Japanese Beverage Vending Machine
+  private createJapaneseVendingMachine(): THREE.Group {
+    const group = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.3 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.6, 1.0), bodyMat);
+    body.position.y = 1.3;
+    group.add(body);
+
+    const displayMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    const display = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.2), displayMat);
+    display.position.set(0, 1.5, 0.51);
+    group.add(display);
+
+    return group;
+  }
+
+  // Roadside Touge Mountain Pine Tree
+  private createTougeTree(x: number, z: number): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: '#1e1b18', roughness: 0.95 });
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: '#064e3b',
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 4.0, 6), trunkMat);
+    trunk.position.y = 2.0;
+    group.add(trunk);
+
+    for (let i = 0; i < 3; i++) {
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(3.2 - i * 0.7, 3.4, 7),
+        foliageMat
+      );
+      cone.position.y = 3.6 + i * 2.0;
+      group.add(cone);
+    }
+
+    return group;
   }
 
   // Distant Tokyo Skyline with Iconic Landmarks (Tokyo Tower, Bridge Towers, Neon Kanji Billboards)
@@ -972,10 +1237,166 @@ export class HighwayEngine {
     }
   }
 
+  // Japanese Aluminum License Plate Generator with Canvas Texture
+  private createJapaneseLicensePlate(
+    prefecture: string,
+    classCode: string,
+    kana: string,
+    numberStr: string
+  ): THREE.Mesh {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+
+    // Reflective white aluminum plate with embossed border
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Green border line
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 244, 116);
+
+    // Header: Prefecture + Vehicle Class Number
+    ctx.fillStyle = '#166534';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${prefecture} ${classCode}`, 128, 36);
+
+    // Hiragana stamp (Left)
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(kana, 38, 96);
+
+    // Vehicle Registration ID (Large Center/Right)
+    ctx.font = '900 46px monospace, sans-serif';
+    ctx.fillText(numberStr, 144, 98);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.35,
+      metalness: 0.4,
+    });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.22, 0.44), mat);
+    return plate;
+  }
+
+  // Japanese Overhead Highway Gantry Destination Sign Texture
+  private createExpresswaySignTexture(
+    jpText: string,
+    enText: string,
+    routeCode: string,
+    bgColor: string
+  ): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 200;
+    const ctx = canvas.getContext('2d')!;
+
+    // Outer white rim
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 512, 200);
+
+    // Inner green/blue background
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(8, 8, 496, 184);
+
+    // Route Badge Pill (e.g., C1 / B)
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(24, 24, 80, 54, 8);
+    ctx.fill();
+    ctx.fillStyle = bgColor;
+    ctx.font = '900 32px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(routeCode, 64, 62);
+
+    // Japanese Destination Text
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 44px "Hiragino Kaku Gothic Pro", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(jpText, 120, 64);
+
+    // English Subtitle
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(enText, 120, 115);
+
+    // Arrow indicator
+    ctx.fillStyle = '#fde047'; // High-vis yellow arrow
+    ctx.beginPath();
+    ctx.moveTo(430, 95);
+    ctx.lineTo(465, 95);
+    ctx.lineTo(465, 80);
+    ctx.lineTo(490, 105);
+    ctx.lineTo(465, 130);
+    ctx.lineTo(465, 115);
+    ctx.lineTo(430, 115);
+    ctx.closePath();
+    ctx.fill();
+
+    return new THREE.CanvasTexture(canvas);
+  }
+
+  // Realistic Headlight Ground Illumination Pool Texture (Images 1 & 2)
+  private createHeadlightGroundProjectionTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+
+    const grad = ctx.createRadialGradient(180, 256, 10, 256, 256, 240);
+    grad.addColorStop(0, 'rgba(240, 249, 255, 0.95)'); // Pure brilliant white-cyan core
+    grad.addColorStop(0.25, 'rgba(224, 242, 254, 0.7)');
+    grad.addColorStop(0.55, 'rgba(186, 230, 253, 0.35)');
+    grad.addColorStop(0.85, 'rgba(56, 189, 248, 0.1)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    return tex;
+  }
+
+  // Japanese Road Surface Speed Stencil ("80" / "100" Painted Road Numbers)
+  private createRoadSpeedStencilTexture(speedNum: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d')!;
+
+    // Transparent background
+    ctx.clearRect(0, 0, 256, 160);
+
+    // Weathered White Paint Stencil
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 110px "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.letterSpacing = '8px';
+    ctx.fillText(speedNum, 128, 80);
+
+    // Distressed pavement edges
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 40; i++) {
+      const rx = Math.random() * 256;
+      const ry = Math.random() * 160;
+      const r = Math.random() * 3 + 1;
+      ctx.beginPath();
+      ctx.arc(rx, ry, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return new THREE.CanvasTexture(canvas);
+  }
+
   // Build High-Detail 3D Player Car with Sharp Body Panel Shading & Defined Lighting per Car
   private buildPlayerCar() {
     this.playerCarGroup.clear();
     this.playerWheels = [];
+    this.playerFrontWheels = [];
+    this.rotorMaterials = [];
     this.playerTaillights = [];
     this.playerHeadlights = [];
     this.playerHeadlightBeams = [];
@@ -1001,14 +1422,16 @@ export class HighwayEngine {
 
     const panelGapMat = new THREE.MeshBasicMaterial({ color: '#030712' });
 
-    // Base chassis dimensions customized per car type
-    const isRotary = this.carSpecs.engineType === 'rotary';
-    const isVtec = this.carSpecs.engineType === 'vtec';
-    const isTurbo = this.carSpecs.engineType === 'turbo';
+    const carId = this.carSpecs.id;
+    const isSupra = carId === 'supra-twin-turbo';
+    const isEvo = carId === 'evo-phantom';
+    const isGtr = carId === 'phantom-turbo';
+    const isRotary = carId === 'apex-rotary';
+    const isVtec = carId === 'kanjo-vtec';
 
     // 1. Aerodynamic Lower Chassis & Widebody Fenders
-    const chassisWidth = isTurbo ? 2.05 : isRotary ? 1.92 : 1.84;
-    const chassisLength = isVtec ? 4.1 : 4.45;
+    const chassisWidth = isGtr ? 2.05 : isSupra ? 2.02 : isEvo ? 1.98 : isRotary ? 1.92 : 1.84;
+    const chassisLength = isVtec ? 4.1 : isEvo ? 4.38 : 4.48;
     const chassisGeo = new THREE.BoxGeometry(chassisLength, 0.58, chassisWidth);
     const chassis = new THREE.Mesh(chassisGeo, bodyMat);
     chassis.position.y = 0.52;
@@ -1033,7 +1456,7 @@ export class HighwayEngine {
       metalness: 0.95,
       roughness: 0.3,
     });
-    const intercoolerWidth = isTurbo ? 1.3 : isRotary ? 1.0 : 0.85;
+    const intercoolerWidth = isSupra || isGtr || isEvo ? 1.35 : isRotary ? 1.0 : 0.85;
     const intercooler = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, intercoolerWidth), intercoolerMat);
     intercooler.position.set(chassisLength / 2 - 0.08, 0.38, 0);
     this.playerCarGroup.add(intercooler);
@@ -1060,8 +1483,166 @@ export class HighwayEngine {
     skirtR.position.set(0, 0.25, chassisWidth / 2 + 0.05);
     this.playerCarGroup.add(skirtL, skirtR);
 
-    // 2. Custom Cabin, Facia & Aero per Model
-    if (isRotary) {
+    // 2. Custom Cabin, Facia, Spoilers & Japanese License Plates per Model
+    const frontX = chassisLength / 2 + 0.01;
+    const rearX = -chassisLength / 2 - 0.01;
+
+    if (isSupra) {
+      // ==========================================
+      // --- SHINIGAMI MK4 SUPRA (Image 1 Style) ---
+      // ==========================================
+      const cabinGeo = new THREE.BoxGeometry(2.45, 0.56, 1.64);
+      const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
+      cabin.position.set(-0.25, 0.96, 0);
+      this.playerCarGroup.add(cabin);
+
+      // Fastback sloping rear window hatch
+      const slopeGeo = new THREE.BoxGeometry(1.35, 0.48, 1.58);
+      const slope = new THREE.Mesh(slopeGeo, tintedGlassMat);
+      slope.position.set(-1.25, 0.82, 0);
+      slope.rotation.z = 0.38;
+      this.playerCarGroup.add(slope);
+
+      // Curved wide rear haunches
+      const haunchGeo = new THREE.BoxGeometry(1.2, 0.44, 0.18);
+      const hL = new THREE.Mesh(haunchGeo, bodyMat);
+      hL.position.set(-1.35, 0.56, -chassisWidth / 2 - 0.04);
+      const hR = new THREE.Mesh(haunchGeo, bodyMat);
+      hR.position.set(-1.35, 0.56, chassisWidth / 2 + 0.04);
+      this.playerCarGroup.add(hL, hR);
+
+      // Iconic Curved Hoop MK4 Rear Wing Spoiler
+      const hoopTopGeo = new THREE.BoxGeometry(0.55, 0.08, 1.92);
+      const hoopTop = new THREE.Mesh(hoopTopGeo, bodyMat);
+      hoopTop.position.set(-2.12, 1.36, 0);
+      hoopTop.rotation.z = -0.08;
+      this.playerCarGroup.add(hoopTop);
+
+      const pillarGeo = new THREE.BoxGeometry(0.12, 0.45, 0.1);
+      const pL = new THREE.Mesh(pillarGeo, bodyMat);
+      pL.position.set(-2.08, 1.15, -0.88);
+      const pR = new THREE.Mesh(pillarGeo, bodyMat);
+      pR.position.set(-2.08, 1.15, 0.88);
+      this.playerCarGroup.add(pL, pR);
+
+      // Triple Halo Circular Headlights (Image 1 style)
+      const haloMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
+      for (const sideZ of [-0.68, 0.68]) {
+        for (let h = 0; h < 3; h++) {
+          const haloGeo = new THREE.TorusGeometry(0.055, 0.016, 8, 16);
+          haloGeo.rotateY(Math.PI / 2);
+          const halo = new THREE.Mesh(haloGeo, haloMat);
+          const hOffsetZ = (h - 1) * 0.12;
+          halo.position.set(frontX + 0.02, 0.58, sideZ + hOffsetZ);
+          this.playerCarGroup.add(halo);
+          this.playerHeadlights.push(halo as unknown as THREE.Mesh);
+        }
+      }
+
+      // Windshield Japanese Inspection / Parking Decal (Image 1)
+      const decalMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+      const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.14), decalMat);
+      decal.position.set(0.92, 0.94, -0.58);
+      decal.rotation.y = Math.PI / 2;
+      this.playerCarGroup.add(decal);
+
+      // Japanese License Plates: "広島 908 ね SUPRA" (Image 1)
+      const plateF = this.createJapaneseLicensePlate('広島', '908', 'ね', 'SUPRA');
+      plateF.position.set(frontX + 0.02, 0.36, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('広島', '908', 'ね', 'SUPRA');
+      plateR.position.set(rearX - 0.02, 0.52, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
+
+      // Quad Chrome Tailpipe Tips
+      const pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.38, 8).rotateZ(Math.PI / 2);
+      const pipe1 = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipe1.position.set(-2.28, 0.26, 0.58);
+      const pipe2 = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipe2.position.set(-2.28, 0.26, 0.74);
+      this.playerCarGroup.add(pipe1, pipe2);
+
+    } else if (isEvo) {
+      // ===============================================
+      // --- TOUGE MONSTER EVO V (Image 2 Style) ---
+      // ===============================================
+      const cabinGeo = new THREE.BoxGeometry(2.55, 0.64, 1.68);
+      const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
+      cabin.position.set(-0.2, 1.02, 0);
+      this.playerCarGroup.add(cabin);
+
+      // Boxy touring car flared widebody fenders
+      const flareGeo = new THREE.BoxGeometry(1.25, 0.44, 0.16);
+      const fFL = new THREE.Mesh(flareGeo, bodyMat);
+      fFL.position.set(1.35, 0.54, -chassisWidth / 2 - 0.03);
+      const fFR = new THREE.Mesh(flareGeo, bodyMat);
+      fFR.position.set(1.35, 0.54, chassisWidth / 2 + 0.03);
+      const fRL = new THREE.Mesh(flareGeo, bodyMat);
+      fRL.position.set(-1.35, 0.54, -chassisWidth / 2 - 0.03);
+      const fRR = new THREE.Mesh(flareGeo, bodyMat);
+      fRR.position.set(-1.35, 0.54, chassisWidth / 2 + 0.03);
+      this.playerCarGroup.add(fFL, fFR, fRL, fRR);
+
+      // Vented Hood with Center Cooling Louvers & NACA Scoop
+      const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.38), carbonTrimMat);
+      scoop.position.set(0.9, 0.84, 0);
+      this.playerCarGroup.add(scoop);
+
+      // Large Bumper Rally Fog Lamps (Image 2 style)
+      const fogMat = new THREE.MeshStandardMaterial({
+        color: '#fef08a',
+        emissive: '#fef08a',
+        emissiveIntensity: 0.98,
+      });
+      const fogGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.08, 14).rotateZ(Math.PI / 2);
+      const fogL = new THREE.Mesh(fogGeo, fogMat);
+      fogL.position.set(frontX + 0.02, 0.42, -0.42);
+      const fogR = new THREE.Mesh(fogGeo, fogMat);
+      fogR.position.set(frontX + 0.02, 0.42, 0.42);
+      this.playerCarGroup.add(fogL, fogR);
+      this.playerHeadlights.push(fogL, fogR);
+
+      // Multi-tier High Rally Rear Wing with Gurney Flap
+      const rallyWingGeo = new THREE.BoxGeometry(0.55, 0.09, 1.9);
+      const rallyWing = new THREE.Mesh(rallyWingGeo, bodyMat);
+      rallyWing.position.set(-2.08, 1.38, 0);
+      rallyWing.rotation.z = -0.12;
+      this.playerCarGroup.add(rallyWing);
+
+      const wingStanchionGeo = new THREE.BoxGeometry(0.1, 0.45, 0.08);
+      const stL = new THREE.Mesh(wingStanchionGeo, carbonTrimMat);
+      stL.position.set(-2.02, 1.18, -0.76);
+      const stR = new THREE.Mesh(wingStanchionGeo, carbonTrimMat);
+      stR.position.set(-2.02, 1.18, 0.76);
+      this.playerCarGroup.add(stL, stR);
+
+      // Japanese License Plates: "群馬 58 ね 76-07" (Image 2)
+      const plateF = this.createJapaneseLicensePlate('群馬', '58', 'ね', '76-07');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('群馬', '58', 'ね', '76-07');
+      plateR.position.set(rearX - 0.02, 0.54, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
+
+      // Windshield Touge Parking Sticker "7607700" (Image 2)
+      const sticker = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.12, 0.12),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      );
+      sticker.position.set(0.96, 0.98, 0.58);
+      sticker.rotation.y = Math.PI / 2;
+      this.playerCarGroup.add(sticker);
+
+      // Angled Rally Exhaust Cannon
+      const pipeGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.42, 8).rotateZ(Math.PI / 2);
+      const pipe = new THREE.Mesh(pipeGeo, carbonTrimMat);
+      pipe.position.set(-2.26, 0.28, 0.62);
+      pipe.rotation.y = 0.12;
+      this.playerCarGroup.add(pipe);
+
+    } else if (isRotary) {
       // --- ROTARY COUPE (FD3S / RX-7): Sleek, pop-up headlight sports coupe ---
       const cabinGeo = new THREE.BoxGeometry(2.3, 0.52, 1.58);
       const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
@@ -1083,18 +1664,20 @@ export class HighwayEngine {
       popR.position.set(1.68, 0.81, 0.58);
       this.playerCarGroup.add(popL, popR);
 
-      // Pop-up light pod front shutline seams
-      const seamPopL = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.46), panelGapMat);
-      seamPopL.position.set(1.68, 0.87, -0.58);
-      const seamPopR = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.46), panelGapMat);
-      seamPopR.position.set(1.68, 0.87, 0.58);
-      this.playerCarGroup.add(seamPopL, seamPopR);
-
       // Low-profile ducktail / curved rear lip spoiler
       const lipGeo = new THREE.BoxGeometry(0.35, 0.1, 1.72);
       const lip = new THREE.Mesh(lipGeo, bodyMat);
       lip.position.set(-2.15, 0.84, 0);
       this.playerCarGroup.add(lip);
+
+      // Japanese License Plates: "多摩 300 ね 13-08"
+      const plateF = this.createJapaneseLicensePlate('多摩', '300', 'ね', '13-08');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('多摩', '300', 'ね', '13-08');
+      plateR.position.set(rearX - 0.02, 0.50, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
 
       // Dual polished rotary exhaust tips
       const pipeGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.35, 8).rotateZ(Math.PI / 2);
@@ -1103,6 +1686,7 @@ export class HighwayEngine {
       const pipeR = new THREE.Mesh(pipeGeo, carbonTrimMat);
       pipeR.position.set(-2.24, 0.28, 0.55);
       this.playerCarGroup.add(pipeL, pipeR);
+
     } else if (isVtec) {
       // --- VTEC HATCHBACK (EK9 Civic Type-R): Compact 3-door hot hatch ---
       const cabinGeo = new THREE.BoxGeometry(2.5, 0.65, 1.62);
@@ -1123,13 +1707,14 @@ export class HighwayEngine {
       wing.rotation.z = -0.12;
       this.playerCarGroup.add(wing);
 
-      // Carbon Wing Stems
-      const stemGeo = new THREE.BoxGeometry(0.08, 0.3, 0.08);
-      const stemL = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemL.position.set(-1.9, 1.22, -0.58);
-      const stemR = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemR.position.set(-1.9, 1.22, 0.58);
-      this.playerCarGroup.add(stemL, stemR);
+      // Japanese License Plates: "なにわ 500 ね 58-00"
+      const plateF = this.createJapaneseLicensePlate('なにわ', '500', 'ね', '58-00');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('なにわ', '500', 'ね', '58-00');
+      plateR.position.set(rearX - 0.02, 0.52, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
 
       // Single angled Spoon / N1 stainless steel cannon exhaust
       const pipeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.4, 8).rotateZ(Math.PI / 2);
@@ -1137,6 +1722,7 @@ export class HighwayEngine {
       pipe.position.set(-2.08, 0.28, 0.6);
       pipe.rotation.y = 0.15;
       this.playerCarGroup.add(pipe);
+
     } else {
       // --- TURBO MUSCLE COUPE (R34 Midnight Phantom GT-R): Widebody RB26 monster ---
       const cabinGeo = new THREE.BoxGeometry(2.5, 0.6, 1.76);
@@ -1177,12 +1763,14 @@ export class HighwayEngine {
       endR.position.set(-2.08, 1.34, 1.0);
       this.playerCarGroup.add(endL, endR);
 
-      const stemGeo = new THREE.BoxGeometry(0.08, 0.42, 0.08);
-      const stemL = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemL.position.set(-2.02, 1.15, -0.68);
-      const stemR = new THREE.Mesh(stemGeo, carbonTrimMat);
-      stemR.position.set(-2.02, 1.15, 0.68);
-      this.playerCarGroup.add(stemL, stemR);
+      // Japanese License Plates: "品川 330 ね 34-99"
+      const plateF = this.createJapaneseLicensePlate('品川', '330', 'ね', '34-99');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('品川', '330', 'ね', '34-99');
+      plateR.position.set(rearX - 0.02, 0.54, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
 
       // Titanium 4-inch single exhaust cannon with burnt tip
       const pipeGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.42, 8).rotateZ(Math.PI / 2);
@@ -1205,10 +1793,7 @@ export class HighwayEngine {
       roughness: 0.2,
     });
 
-    const frontX = chassisLength / 2 + 0.01;
-    const rearX = -chassisLength / 2 - 0.01;
-
-    // Headlight fixtures per car
+    // Standard Headlight glass fixtures (if not already handled by halo/fog)
     if (isRotary) {
       // Pop-up headlight front glass pods
       const headGeo = new THREE.BoxGeometry(0.1, 0.14, 0.38);
@@ -1218,15 +1803,7 @@ export class HighwayEngine {
       headR.position.set(1.9, 0.81, 0.58);
       this.playerCarGroup.add(headL, headR);
       this.playerHeadlights.push(headL, headR);
-
-      // Amber bumper indicators
-      const amberMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
-      const ambL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.32), amberMat);
-      ambL.position.set(frontX, 0.48, -0.68);
-      const ambR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.32), amberMat);
-      ambR.position.set(frontX, 0.48, 0.68);
-      this.playerCarGroup.add(ambL, ambR);
-    } else {
+    } else if (!isSupra && !isEvo) {
       const headGeo = new THREE.BoxGeometry(0.12, 0.18, 0.42);
       const headL = new THREE.Mesh(headGeo, headMat);
       headL.position.set(frontX, 0.56, -chassisWidth * 0.35);
@@ -1252,17 +1829,17 @@ export class HighwayEngine {
     this.playerHeadlightBeams.push(headlightBeamR);
 
     // Rear Taillights per model
-    if (isTurbo) {
-      // Iconic GT-R Quad Round Taillights
-      const quadGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14).rotateZ(Math.PI / 2);
+    if (isGtr || isSupra) {
+      // Iconic GT-R & Supra Quad Round Taillights
+      const quadGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14).rotateZ(Math.PI / 2);
       const t1 = new THREE.Mesh(quadGeo, tailMat);
-      t1.position.set(rearX, 0.62, -0.78);
+      t1.position.set(rearX, 0.62, -0.76);
       const t2 = new THREE.Mesh(quadGeo, tailMat);
-      t2.position.set(rearX, 0.62, -0.50);
+      t2.position.set(rearX, 0.62, -0.48);
       const t3 = new THREE.Mesh(quadGeo, tailMat);
-      t3.position.set(rearX, 0.62, 0.50);
+      t3.position.set(rearX, 0.62, 0.48);
       const t4 = new THREE.Mesh(quadGeo, tailMat);
-      t4.position.set(rearX, 0.62, 0.78);
+      t4.position.set(rearX, 0.62, 0.76);
       this.playerCarGroup.add(t1, t2, t3, t4);
       this.playerTaillights.push(t1, t2, t3, t4);
     } else if (isRotary) {
@@ -1273,8 +1850,8 @@ export class HighwayEngine {
       this.playerCarGroup.add(bar);
       this.playerTaillights.push(bar);
     } else {
-      // Vertical hatchback dual-tier cluster
-      const tailGeo = new THREE.BoxGeometry(0.12, 0.26, 0.42);
+      // Dual cluster lights for Evo / Civic
+      const tailGeo = new THREE.BoxGeometry(0.12, 0.24, 0.38);
       const tailL = new THREE.Mesh(tailGeo, tailMat);
       tailL.position.set(rearX, 0.64, -0.62);
       const tailR = new THREE.Mesh(tailGeo, tailMat);
@@ -1283,7 +1860,52 @@ export class HighwayEngine {
       this.playerTaillights.push(tailL, tailR);
     }
 
-    // 4. Controlled Neon Underglow: Clean neon tube strips beneath side skirts + subtle ground pooling
+    // 4. Ground Illumination & Drop Shadows (Images 1 & 2)
+    // 4A. Contact Underbody Drop Shadow (Dark ambient occlusion shadow beneath tires/chassis)
+    const dropShadowGeo = new THREE.PlaneGeometry(chassisLength + 0.6, chassisWidth + 0.4);
+    const dropShadowMat = new THREE.MeshBasicMaterial({
+      color: '#020617',
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const dropShadowMesh = new THREE.Mesh(dropShadowGeo, dropShadowMat);
+    dropShadowMesh.rotation.x = -Math.PI / 2;
+    dropShadowMesh.position.set(0, 0.025, 0);
+    this.playerCarGroup.add(dropShadowMesh);
+
+    // 4B. Realistic Headlight Ground Illumination Pool (Projected forward onto tarmac)
+    const groundBeamTex = this.createHeadlightGroundProjectionTexture();
+    const groundBeamGeo = new THREE.PlaneGeometry(24.0, 7.8);
+    const groundBeamMat = new THREE.MeshBasicMaterial({
+      map: groundBeamTex,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const groundBeamMesh = new THREE.Mesh(groundBeamGeo, groundBeamMat);
+    groundBeamMesh.rotation.x = -Math.PI / 2;
+    groundBeamMesh.position.set(frontX + 11.5, 0.038, 0);
+    this.playerCarGroup.add(groundBeamMesh);
+
+    // 4C. Anime Specular Reflection Streak Lines (Cel-Shaded Gloss Effect)
+    const animeSpecularMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.65,
+    });
+    // Hood Center Highlight Line
+    const hoodHighlight = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.02, 0.04), animeSpecularMat);
+    hoodHighlight.position.set(frontX - 1.1, 0.84, 0);
+    // Shoulder Crease Line Left & Right
+    const shoulderL = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.02, 0.03), animeSpecularMat);
+    shoulderL.position.set(0, 0.78, -chassisWidth / 2 - 0.01);
+    const shoulderR = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.02, 0.03), animeSpecularMat);
+    shoulderR.position.set(0, 0.78, chassisWidth / 2 + 0.01);
+    this.playerCarGroup.add(hoodHighlight, shoulderL, shoulderR);
+
+    // 4D. Controlled Neon Underglow: Clean neon tube strips beneath side skirts + subtle ground pooling
     this.playerUnderglowLight = new THREE.PointLight(this.carSpecs.accentColor, 1.2, 5.0, 2.0);
     this.playerUnderglowLight.position.set(0, 0.12, 0);
     this.playerCarGroup.add(this.playerUnderglowLight);
@@ -1309,13 +1931,13 @@ export class HighwayEngine {
     this.playerUnderglowMesh.position.set(0, 0.03, 0);
     this.playerCarGroup.add(this.playerUnderglowMesh);
 
-    // 5. Four 3D Wheels with Multi-Spoke Rims & Calipers
+    // 5. Four 3D Wheels with Stepped Lip Rims, Camber & Calipers
     const wheelOffsetZ = chassisWidth / 2;
     const wheelPositions = [
-      { x: chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ },
-      { x: chassisLength * 0.32, y: 0.35, z: wheelOffsetZ },
-      { x: -chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ },
-      { x: -chassisLength * 0.32, y: 0.35, z: wheelOffsetZ },
+      { x: chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ, isFront: true },
+      { x: chassisLength * 0.32, y: 0.35, z: wheelOffsetZ, isFront: true },
+      { x: -chassisLength * 0.32, y: 0.35, z: -wheelOffsetZ, isFront: false },
+      { x: -chassisLength * 0.32, y: 0.35, z: wheelOffsetZ, isFront: false },
     ];
 
     for (const pos of wheelPositions) {
@@ -1323,10 +1945,13 @@ export class HighwayEngine {
       wheelGroup.position.set(pos.x, pos.y, pos.z);
       this.playerCarGroup.add(wheelGroup);
       this.playerWheels.push(wheelGroup);
+      if (pos.isFront) {
+        this.playerFrontWheels.push(wheelGroup);
+      }
     }
 
     // 6. Dual-Layer Fiery Exhaust Tailpipe Flame
-    const exhaustZ = isTurbo ? 0.65 : isRotary ? 0.55 : 0.6;
+    const exhaustZ = isGtr || isSupra || isEvo ? 0.65 : isRotary ? 0.55 : 0.6;
     this.playerExhaustFlame = new THREE.Group();
     this.playerExhaustFlame.position.set(rearX - 0.45, 0.28, exhaustZ);
 
@@ -1352,12 +1977,13 @@ export class HighwayEngine {
     this.playerCarGroup.position.set(this.playerX, 0, this.playerZ);
   }
 
-  // Create High-Detail 3D Wheel with Rubber Tire, Custom Spoke Rims & Caliper
+  // Create High-Detail 3D Wheel with Rubber Tire, Deep Dish Rim & Caliper
   private createDetailedWheel(isRightSide: boolean): THREE.Group {
     const group = new THREE.Group();
 
-    const isTurbo = this.carSpecs.engineType === 'turbo';
-    const isVtec = this.carSpecs.engineType === 'vtec';
+    const carId = this.carSpecs.id;
+    const isVtec = carId === 'kanjo-vtec';
+    const isEvo = carId === 'evo-phantom';
 
     const tireMat = new THREE.MeshStandardMaterial({
       color: '#0f141f',
@@ -1369,7 +1995,7 @@ export class HighwayEngine {
       roughness: 0.22,
       metalness: 0.92,
     });
-    const caliperColor = isTurbo ? '#f59e0b' : '#ef4444'; // Gold Brembos on GT-R, Red on others
+    const caliperColor = isEvo ? '#ef4444' : carId === 'phantom-turbo' ? '#f59e0b' : '#ef4444';
     const caliperMat = new THREE.MeshStandardMaterial({
       color: caliperColor,
       roughness: 0.3,
@@ -1379,7 +2005,10 @@ export class HighwayEngine {
       color: '#cbd5e1',
       metalness: 0.95,
       roughness: 0.2,
+      emissive: '#ff4500',
+      emissiveIntensity: 0,
     });
+    this.rotorMaterials.push(rotorMat);
 
     const tireGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 16);
     tireGeo.rotateX(Math.PI / 2);
@@ -1392,7 +2021,15 @@ export class HighwayEngine {
     );
     group.add(rimBarrel);
 
-    // Spokes (5-spoke for VTEC, 6-spoke for Turbo/Rotary)
+    // Deep Dish Stepped Outer Lip
+    const lipMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 0.04, 14).rotateX(Math.PI / 2),
+      rimMat
+    );
+    lipMesh.position.z = isRightSide ? 0.14 : -0.14;
+    group.add(lipMesh);
+
+    // Spokes (5-spoke for VTEC, 6-spoke for Turbo/Rotary/Evo/Supra)
     const spokeCount = isVtec ? 5 : 6;
     const spokeGeo = new THREE.BoxGeometry(0.045, 0.24, 0.04);
     for (let i = 0; i < spokeCount; i++) {
@@ -1594,7 +2231,7 @@ export class HighwayEngine {
     return trafficCarItem;
   }
 
-  // Controls API
+  // Controls API & Modes
   public setInput(input: { throttle?: number; brake?: number }) {
     if (input.throttle !== undefined) this.throttleInput = Math.max(0, Math.min(1, input.throttle));
     if (input.brake !== undefined) this.brakeInput = Math.max(0, Math.min(1, input.brake));
@@ -1631,6 +2268,57 @@ export class HighwayEngine {
     }
   }
 
+  public setGearDirect(targetGear: number) {
+    if (this.isCrashed) return;
+    if (targetGear >= 1 && targetGear <= 6 && targetGear !== this.gear) {
+      const isDownshift = targetGear < this.gear;
+      this.gear = targetGear;
+      sound.playGearShift();
+      if (isDownshift) {
+        sound.playExhaustBackfire();
+        this.triggerExhaustFlame(150);
+      } else {
+        this.triggerExhaustFlame(120);
+        if (this.carSpecs.hasTurbo && this.boostPsi > 4.0) {
+          sound.playBlowOffValveFlutter(this.boostPsi);
+        }
+      }
+    }
+  }
+
+  public setCameraMode(mode: CameraMode) {
+    this.cameraMode = mode;
+  }
+
+  public cycleCameraMode(): CameraMode {
+    const modes: CameraMode[] = ['touge', 'rear', 'hood', 'cinematic'];
+    const currentIndex = modes.indexOf(this.cameraMode);
+    const nextMode = modes[(currentIndex + 1) % modes.length];
+    this.cameraMode = nextMode;
+    return nextMode;
+  }
+
+  public getCameraMode(): CameraMode {
+    return this.cameraMode;
+  }
+
+  public setTransmissionMode(mode: TransmissionMode) {
+    this.transmissionMode = mode;
+  }
+
+  public toggleTransmissionMode(): TransmissionMode {
+    this.transmissionMode = this.transmissionMode === 'manual' ? 'auto' : 'manual';
+    return this.transmissionMode;
+  }
+
+  public getTransmissionMode(): TransmissionMode {
+    return this.transmissionMode;
+  }
+
+  public setActiveKeys(keys: string[]) {
+    this.activeKeys = keys;
+  }
+
   public triggerExhaustFlame(durationMs = 120) {
     this.isFlameActive = true;
     this.flameTimer = durationMs;
@@ -1638,27 +2326,85 @@ export class HighwayEngine {
     if (this.flameLight) this.flameLight.intensity = 2.5;
   }
 
-  // Dynamic Chase Camera with Speed FOV Warping, Acceleration Squat & Horizon Tracking
+  // Dynamic Multi-Angle Camera with Speed FOV Warping, Acceleration Squat & Horizon Tracking
   private updateCamera(delta: number) {
     const speedRatio = Math.min(1.2, this.playerSpeed / 80);
     const accelSquat = this.throttleInput * 0.35 - this.brakeInput * 0.45;
-    
-    // Dynamic FOV speed-warp (wider angle at high speed for visceral velocity sensation)
-    const targetFov = 50 + speedRatio * 18;
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, delta * 4.0);
+
+    let targetFov = 52 + speedRatio * 18;
+    let targetCamX = 0;
+    let targetCamY = 0;
+    let targetCamZ = 0;
+    let lookAtX = 0;
+    let lookAtY = 1.0;
+    let lookAtZ = 0;
+
+    switch (this.cameraMode) {
+      case 'rear':
+        // Direct high-speed chase camera centered right behind the rear wing
+        targetFov = 50 + speedRatio * 20;
+        targetCamX = this.playerX - 7.8 - speedRatio * 2.2;
+        targetCamY = 2.8 + speedRatio * 0.3 - accelSquat * 0.25;
+        targetCamZ = this.playerZ;
+        lookAtX = this.playerX + 26 + speedRatio * 12;
+        lookAtY = 1.1;
+        lookAtZ = this.playerZ;
+        break;
+
+      case 'hood':
+        // Hood / cockpit high-speed action POV
+        targetFov = 65 + speedRatio * 22;
+        targetCamX = this.playerX + 0.6;
+        targetCamY = 1.32 - accelSquat * 0.12;
+        targetCamZ = this.playerZ;
+        lookAtX = this.playerX + 35 + speedRatio * 15;
+        lookAtY = 1.05;
+        lookAtZ = this.playerZ;
+        break;
+
+      case 'cinematic':
+        // Wide sweeping trackside anime angle
+        targetFov = 46 + speedRatio * 12;
+        targetCamX = this.playerX - 14.5;
+        targetCamY = 8.2;
+        targetCamZ = 16.2 + this.playerZ * 0.3;
+        lookAtX = this.playerX + 14 + speedRatio * 6;
+        lookAtY = 1.0;
+        lookAtZ = this.playerZ * 0.6;
+        break;
+
+      case 'touge':
+      default:
+        // Low-slung dynamic 3/4 Touge chase angle with lateral offset (Images 1 & 2)
+        targetFov = 50 + speedRatio * 18;
+        targetCamX = this.playerX - 10.2 - speedRatio * 1.6;
+        targetCamY = 6.4 + speedRatio * 0.4 - accelSquat * 0.2;
+        targetCamZ = 12.6 + this.playerZ * 0.22;
+        lookAtX = this.playerX + 17 + speedRatio * 8;
+        lookAtY = 1.0;
+        lookAtZ = this.playerZ * 0.5;
+        break;
+    }
+
+    // Dynamic FOV speed-warp
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, delta * 4.5);
     this.camera.updateProjectionMatrix();
 
-    // Camera follow offsets with smooth interpolation
-    const targetCamX = this.playerX - 9.5 - speedRatio * 1.8;
-    const targetCamY = 7.4 + speedRatio * 0.5 - accelSquat * 0.2;
-    const targetCamZ = 13.8 + (this.playerZ - 0) * 0.15;
+    // Smooth camera damping
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, targetCamX, delta * 8.0);
+    this.camera.position.y = THREE.MathUtils.lerp(
+      this.camera.position.y,
+      targetCamY + (Math.random() - 0.5) * this.cameraShake,
+      delta * 8.0
+    );
+    this.camera.position.z = THREE.MathUtils.lerp(
+      this.camera.position.z,
+      targetCamZ + (Math.random() - 0.5) * this.cameraShake,
+      delta * 8.0
+    );
 
-    this.camera.position.x = targetCamX;
-    this.camera.position.y = targetCamY + (Math.random() - 0.5) * this.cameraShake;
-    this.camera.position.z = targetCamZ + (Math.random() - 0.5) * this.cameraShake;
-
-    // Lookahead point leads the player along their lane
-    this.camera.lookAt(this.playerX + 18 + speedRatio * 8, 1.1, this.playerZ * 0.4);
+    // Lookahead point leads the player along their trajectory
+    this.camera.lookAt(lookAtX, lookAtY, lookAtZ);
 
     if (this.cameraShake > 0) {
       this.cameraShake = Math.max(0, this.cameraShake - delta * 2.5);
@@ -1679,6 +2425,7 @@ export class HighwayEngine {
     this.updatePhysics(delta);
     this.updateTraffic(delta);
     this.updateScenery();
+    this.updateDriftParticles(delta);
     this.updateCamera(delta);
 
     // Render with Bloom Post-Processing
@@ -1689,7 +2436,7 @@ export class HighwayEngine {
     }
   };
 
-  // Manual Transmission Physics & Engine Simulation
+  // Transmission Physics, Engine Simulation & Auto Shift Logic
   private updatePhysics(delta: number) {
     if (this.isCrashed) {
       this.updateCrashPhysics(delta);
@@ -1720,6 +2467,28 @@ export class HighwayEngine {
       }
     } else {
       this.isRedlineBouncing = false;
+    }
+
+    // Automatic Transmission Logic
+    if (this.autoShiftCooldown > 0) {
+      this.autoShiftCooldown -= delta;
+    }
+
+    if (this.transmissionMode === 'auto' && this.autoShiftCooldown <= 0) {
+      // Upshift when reaching 88% of redline under acceleration
+      if (this.rpm >= redline * 0.88 && this.gear < 6 && this.throttleInput > 0.35) {
+        this.shiftUp();
+        this.autoShiftCooldown = 0.65;
+      }
+      // Downshift when RPM drops too low or when kickdown throttle applied
+      else if (this.rpm < 2400 && this.gear > 1 && this.playerSpeed > 4.0) {
+        this.shiftDown();
+        this.autoShiftCooldown = 0.65;
+      }
+      // Reset to 1st gear at dead stop
+      else if (this.playerSpeed < 1.5 && this.gear > 1) {
+        this.gear = 1;
+      }
     }
 
     // Smooth torque curve across the entire rev range with responsive low-end pickup
@@ -1773,7 +2542,7 @@ export class HighwayEngine {
       this.maxSpeedKmhReached = currentSpeedKmh;
     }
 
-    // Smooth Lane Switching & Subtle Body Roll
+    // Smooth Lane Switching & Realistic Body Roll
     const targetZ = this.lanePositions[this.targetLaneIndex];
     this.playerZ = THREE.MathUtils.lerp(this.playerZ, targetZ, delta * 7.5);
     this.currentLaneIndex = this.targetLaneIndex;
@@ -1783,10 +2552,34 @@ export class HighwayEngine {
     this.playerCarGroup.rotation.y = THREE.MathUtils.degToRad(laneDiff * -2.5);
     this.playerCarGroup.rotation.z = THREE.MathUtils.degToRad(laneDiff * 3.5);
 
+    // Calculate Realtime Lateral G-Force
+    const targetLateralG = laneDiff * (this.playerSpeed / 20.0);
+    this.lateralG = THREE.MathUtils.lerp(this.lateralG, targetLateralG, delta * 6.0);
+
+    // Steer Front Wheels based on lane change
+    const steerAngle = THREE.MathUtils.degToRad(laneDiff * -8.0);
+    for (const fw of this.playerFrontWheels) {
+      fw.rotation.y = steerAngle;
+    }
+
+    // Manga Drift Smoke Particles Trigger on hard steering or braking at speed
+    const isDrifting = Math.abs(laneDiff) > 0.3 && this.playerSpeed > 14;
+    const isHardBraking = this.brakeInput > 0.4 && this.playerSpeed > 14;
+    if (isDrifting || isHardBraking) {
+      this.spawnDriftParticle(this.playerX - 1.2, this.playerZ - 0.75, laneDiff);
+      this.spawnDriftParticle(this.playerX - 1.2, this.playerZ + 0.75, laneDiff);
+    }
+
     // Spin Player Wheels
     const wheelRot = (this.playerSpeed * delta) / wheelRadius;
     for (const w of this.playerWheels) {
       w.rotation.z -= wheelRot;
+    }
+
+    // Brake Disc Rotor Heat Glow
+    const targetRotorGlow = this.brakeInput > 0.15 && this.playerSpeed > 8 ? Math.min(1.2, this.brakeInput * 1.6) : 0;
+    for (const rotorMat of this.rotorMaterials) {
+      rotorMat.emissiveIntensity = THREE.MathUtils.lerp(rotorMat.emissiveIntensity, targetRotorGlow, delta * 4.0);
     }
 
     // Taillight Brake Brightness
@@ -1841,6 +2634,10 @@ export class HighwayEngine {
       isCrashed: false,
       exhaustFlameActive: this.isFlameActive,
       laneIndex: this.currentLaneIndex,
+      cameraMode: this.cameraMode,
+      transmissionMode: this.transmissionMode,
+      lateralG: Math.round(this.lateralG * 100) / 100,
+      activeKeys: this.activeKeys,
     });
   }
 
@@ -1878,6 +2675,10 @@ export class HighwayEngine {
       isCrashed: true,
       exhaustFlameActive: false,
       laneIndex: this.currentLaneIndex,
+      cameraMode: this.cameraMode,
+      transmissionMode: this.transmissionMode,
+      lateralG: 0,
+      activeKeys: this.activeKeys,
     });
   }
 
@@ -2007,6 +2808,60 @@ export class HighwayEngine {
 
     // Follow Sky Dome with Player
     this.skyGroup.position.x = this.playerX;
+  }
+
+  // Manga Drift Smoke Puff Spawner
+  private spawnDriftParticle(x: number, z: number, lateralBias: number) {
+    if (this.driftParticles.length > 48) return;
+
+    const size = 0.3 + Math.random() * 0.25;
+    const geo = new THREE.SphereGeometry(size, 6, 6);
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#e2e8f0',
+      transparent: true,
+      opacity: 0.5,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x + (Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.2, z);
+    this.driftParticlesGroup.add(mesh);
+
+    this.driftParticles.push({
+      mesh,
+      vx: -this.playerSpeed * 0.35 - (2 + Math.random() * 3),
+      vy: 0.6 + Math.random() * 0.7,
+      vz: (Math.random() - 0.5) * 1.2 + lateralBias * 1.5,
+      scale: 1.0,
+      maxScale: 2.6 + Math.random() * 1.0,
+      life: 0,
+      maxLife: 0.55 + Math.random() * 0.35,
+    });
+  }
+
+  // Drift Smoke Simulation Loop
+  private updateDriftParticles(delta: number) {
+    for (let i = this.driftParticles.length - 1; i >= 0; i--) {
+      const p = this.driftParticles[i];
+      p.life += delta;
+
+      if (p.life >= p.maxLife) {
+        this.driftParticlesGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        (p.mesh.material as THREE.Material).dispose();
+        this.driftParticles.splice(i, 1);
+        continue;
+      }
+
+      const progress = p.life / p.maxLife;
+      p.mesh.position.x += p.vx * delta;
+      p.mesh.position.y += p.vy * delta;
+      p.mesh.position.z += p.vz * delta;
+
+      const currentScale = THREE.MathUtils.lerp(1.0, p.maxScale, progress);
+      p.mesh.scale.set(currentScale, currentScale, currentScale);
+
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = THREE.MathUtils.lerp(0.5, 0.0, progress);
+    }
   }
 
   public setPaused(paused: boolean) {

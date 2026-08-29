@@ -1,6 +1,6 @@
 {
   "name": "Midnight Expressway: Endless Shuto Runner",
-  "description": "A side-scrolling endless highway runner featuring 3 distinct JDM engine types (Rotary, VTEC, Turbo), realistic manual transmission physics, and procedural real-time RPM audio synthesis.",
+  "description": "A side-scrolling endless highway runner featuring 5 authentic JDM legends (MK4 Supra, Evo V, Skyline GT-R, RX-Rotary, Kanjo VTEC), realistic manual transmission physics, and procedural real-time RPM audio synthesis.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

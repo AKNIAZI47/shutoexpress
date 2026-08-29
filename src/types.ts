@@ -1,4 +1,7 @@
-export type EngineType = 'rotary' | 'vtec' | 'turbo';
+export type EngineType = 'rotary' | 'vtec' | 'turbo' | 'twinturbo' | 'rallyturbo';
+
+export type CameraMode = 'touge' | 'rear' | 'hood' | 'cinematic';
+export type TransmissionMode = 'manual' | 'auto';
 
 export interface CarSpecs {
   id: string;
@@ -65,6 +68,11 @@ export interface HighwayHUDState {
   isCrashed: boolean;
   exhaustFlameActive: boolean;
   laneIndex: number;
+  cameraMode: CameraMode;
+  transmissionMode: TransmissionMode;
+  lateralG: number;
+  activeKeys: string[];
 }
 
 export type GameScreen = 'select' | 'drive';
+

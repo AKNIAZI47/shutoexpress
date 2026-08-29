@@ -65,6 +65,11 @@ export default function App() {
 
     const keysPressed: Record<string, boolean> = {};
 
+    const syncActiveKeys = () => {
+      const activeList = Object.keys(keysPressed).filter((k) => keysPressed[k]);
+      engineRef.current?.setActiveKeys(activeList);
+    };
+
     const updateThrottleBrake = () => {
       if (!engineRef.current) return;
       const throttle =
@@ -108,6 +113,25 @@ export default function App() {
         return;
       }
 
+      // Cycle Camera Mode (C key)
+      if (e.code === 'KeyC') {
+        engineRef.current?.cycleCameraMode();
+        return;
+      }
+
+      // Toggle Transmission MT / AT (T key)
+      if (e.code === 'KeyT') {
+        engineRef.current?.toggleTransmissionMode();
+        return;
+      }
+
+      // Direct Gear Selection (Keys 1 to 6)
+      if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].includes(e.code)) {
+        const gearNum = parseInt(e.code.replace('Digit', ''), 10);
+        engineRef.current?.setGearDirect(gearNum);
+        return;
+      }
+
       // Gear Upshift (Shift or E)
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
         engineRef.current?.shiftUp();
@@ -131,12 +155,14 @@ export default function App() {
 
       keysPressed[e.code] = true;
       keysPressed[e.key] = true;
+      syncActiveKeys();
       updateThrottleBrake();
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
       keysPressed[e.code] = false;
       keysPressed[e.key] = false;
+      syncActiveKeys();
       updateThrottleBrake();
     };
 
@@ -161,6 +187,18 @@ export default function App() {
   const handleBackToSelect = () => {
     sound.stopEngine();
     setScreen('select');
+  };
+
+  const handleCycleCamera = () => {
+    engineRef.current?.cycleCameraMode();
+  };
+
+  const handleSetCameraMode = (mode: import('./types').CameraMode) => {
+    engineRef.current?.setCameraMode(mode);
+  };
+
+  const handleToggleTransmission = () => {
+    engineRef.current?.toggleTransmissionMode();
   };
 
   return (
@@ -194,6 +232,9 @@ export default function App() {
             onSelectCar={handleBackToSelect}
             isMuted={isMuted}
             onToggleMute={handleToggleMute}
+            onCycleCamera={handleCycleCamera}
+            onSetCameraMode={handleSetCameraMode}
+            onToggleTransmission={handleToggleTransmission}
           />
 
           {/* On-Screen Touch Controls for Mobile/Tablet */}

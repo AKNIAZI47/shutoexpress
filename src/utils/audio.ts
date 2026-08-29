@@ -86,7 +86,9 @@ class HighwaySoundEngine {
 
       // Master waveshaper for raw mechanical combustion texture
       this.waveShaper = this.ctx.createWaveShaper();
-      this.waveShaper.curve = this.makeDistortionCurve(this.engineType === 'rotary' ? 14 : 8) as any;
+      const distAmount =
+        this.engineType === 'rotary' ? 14 : this.engineType === 'rallyturbo' ? 12 : 8;
+      this.waveShaper.curve = this.makeDistortionCurve(distAmount) as any;
       this.waveShaper.oversample = '2x';
 
       // Base Filter
@@ -125,15 +127,25 @@ class HighwaySoundEngine {
         if (this.engineGain) {
           this.vtecGain.connect(this.engineGain);
         }
+      } else if (this.engineType === 'rallyturbo') {
+        // 4-cylinder rally turbo (4G63): Punchy, aggressive mid-range rasp with anti-lag
+        this.oscPrimary.type = 'sawtooth';
+        this.oscSecondary.type = 'square';
+        this.oscSub.type = 'triangle';
       } else {
-        // Turbocharged inline-6: Deep heavy throaty rumble with sub-bass foundation
+        // Turbocharged inline-6 (RB26 & 2JZ): Deep heavy throaty rumble with sub-bass foundation
         this.oscPrimary.type = 'sawtooth';
         this.oscSecondary.type = 'sawtooth';
         this.oscSub.type = 'sawtooth';
       }
 
-      // Turbo spool whistle generator ONLY for turbo cars (Rotary sequential turbo and GT-R twin turbo)
-      if (this.engineType === 'rotary' || this.engineType === 'turbo') {
+      // Turbo spool whistle generator ONLY for turbo cars (Rotary sequential turbo, GT-R, Supra, Evo)
+      if (
+        this.engineType === 'rotary' ||
+        this.engineType === 'turbo' ||
+        this.engineType === 'twinturbo' ||
+        this.engineType === 'rallyturbo'
+      ) {
         this.oscTurbo = this.ctx.createOscillator();
         this.oscTurbo.type = 'sine';
         this.oscTurbo.frequency.setValueAtTime(1400, now);
@@ -216,8 +228,11 @@ class HighwaySoundEngine {
     } else if (this.engineType === 'vtec') {
       // 4-cylinder naturally aspirated (44Hz to 355Hz)
       fundamentalHz = 44 + rpmNorm * 311;
+    } else if (this.engineType === 'rallyturbo') {
+      // 4-cylinder rally turbo 4G63 (46Hz to 365Hz punchy mid rasp)
+      fundamentalHz = 46 + rpmNorm * 320;
     } else {
-      // Inline-6: 3 ignition events per crank rev with deep low-end rumble (36Hz to 285Hz)
+      // Inline-6 (2JZ & RB26): 3 ignition events per crank rev with deep low-end rumble (36Hz to 285Hz)
       fundamentalHz = 36 + rpmNorm * 249;
     }
 
@@ -229,8 +244,10 @@ class HighwaySoundEngine {
       const secondHarmonic =
         this.engineType === 'rotary'
           ? fundamentalHz * 1.5 // Characteristic rotary tri-lobe harmonic
-          : this.engineType === 'turbo'
+          : this.engineType === 'turbo' || this.engineType === 'twinturbo'
           ? fundamentalHz * 2.0 // Deep even-order straight-six harmonic
+          : this.engineType === 'rallyturbo'
+          ? fundamentalHz * 1.75
           : fundamentalHz * 1.33;
       this.oscSecondary.frequency.setTargetAtTime(secondHarmonic, now, 0.03);
     }

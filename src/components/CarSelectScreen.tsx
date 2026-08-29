@@ -74,8 +74,8 @@ export const CarSelectScreen: React.FC<CarSelectScreenProps> = ({
         </p>
       </div>
 
-      {/* 3 Cars Cards Grid */}
-      <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-6 my-6">
+      {/* 5 Cars Cards Grid */}
+      <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5 my-6">
         {HIGHWAY_CARS.map((car, index) => {
           const isSelected = selectedCar.id === car.id;
           const isPreviewing = previewingCarId === car.id;
@@ -88,7 +88,7 @@ export const CarSelectScreen: React.FC<CarSelectScreenProps> = ({
                 sound.playGearShift();
                 onSelectCar(car);
               }}
-              className={`relative p-6 rounded-3xl backdrop-blur-md cursor-pointer transition-all duration-200 border flex flex-col justify-between space-y-6 ${
+              className={`relative p-5 rounded-3xl backdrop-blur-md cursor-pointer transition-all duration-200 border flex flex-col justify-between space-y-4 ${
                 isSelected
                   ? 'bg-slate-900/90 border-cyan-400 shadow-[0_0_35px_rgba(6,182,212,0.3)] scale-[1.02]'
                   : 'bg-slate-900/50 border-slate-800 hover:border-slate-700 hover:bg-slate-900/70'
@@ -97,20 +97,24 @@ export const CarSelectScreen: React.FC<CarSelectScreenProps> = ({
               {/* Card Header & Engine Badge */}
               <div>
                 <div className="flex justify-between items-start mb-3">
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">
                     CHASSIS 0{index + 1}
                   </span>
 
                   <span
-                    className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                      car.engineType === 'rotary'
+                    className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                      car.engineType === 'twinturbo'
+                        ? 'bg-red-950/60 text-red-300 border-red-500/40'
+                        : car.engineType === 'rallyturbo'
+                        ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+                        : car.engineType === 'rotary'
                         ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
                         : car.engineType === 'vtec'
                         ? 'bg-cyan-950/60 text-cyan-300 border-cyan-500/40'
                         : 'bg-purple-950/60 text-purple-300 border-purple-500/40'
                     }`}
                   >
-                    {car.engineType.toUpperCase()} ENGINE
+                    {car.engineType.toUpperCase()}
                   </span>
                 </div>
 
