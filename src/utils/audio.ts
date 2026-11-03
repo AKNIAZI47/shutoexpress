@@ -132,6 +132,21 @@ class HighwaySoundEngine {
         this.oscPrimary.type = 'sawtooth';
         this.oscSecondary.type = 'square';
         this.oscSub.type = 'triangle';
+      } else if (this.engineType === 'v8muscle') {
+        // American V8 Muscle (Dodge Charger / Challenger): Deep throaty crossplane rumble
+        this.oscPrimary.type = 'sawtooth';
+        this.oscSecondary.type = 'triangle';
+        this.oscSub.type = 'sawtooth';
+      } else if (this.engineType === 'gtrhero') {
+        // BMW M3 GTR P60B40 Race V8 + Straight-cut dogbox transmission whine
+        this.oscPrimary.type = 'sawtooth';
+        this.oscSecondary.type = 'sawtooth';
+        this.oscSub.type = 'triangle';
+      } else if (this.engineType === 'exoticv10') {
+        // Exotic V10 (Audi Le Mans quattro): High-frequency shrieking howl
+        this.oscPrimary.type = 'sawtooth';
+        this.oscSecondary.type = 'triangle';
+        this.oscSub.type = 'sine';
       } else {
         // Turbocharged inline-6 (RB26 & 2JZ): Deep heavy throaty rumble with sub-bass foundation
         this.oscPrimary.type = 'sawtooth';
@@ -139,16 +154,18 @@ class HighwaySoundEngine {
         this.oscSub.type = 'sawtooth';
       }
 
-      // Turbo spool whistle generator ONLY for turbo cars (Rotary sequential turbo, GT-R, Supra, Evo)
+      // Spool / Whistle / Transmission Whine Generator (Turbo cars & M3 GTR straight-cut dogbox)
       if (
         this.engineType === 'rotary' ||
         this.engineType === 'turbo' ||
         this.engineType === 'twinturbo' ||
-        this.engineType === 'rallyturbo'
+        this.engineType === 'rallyturbo' ||
+        this.engineType === 'gtrhero' ||
+        this.engineType === 'exoticv10'
       ) {
         this.oscTurbo = this.ctx.createOscillator();
-        this.oscTurbo.type = 'sine';
-        this.oscTurbo.frequency.setValueAtTime(1400, now);
+        this.oscTurbo.type = this.engineType === 'gtrhero' ? 'triangle' : 'sine';
+        this.oscTurbo.frequency.setValueAtTime(this.engineType === 'gtrhero' ? 850 : 1400, now);
 
         this.turboGain = this.ctx.createGain();
         this.turboGain.gain.setValueAtTime(0.0, now);
@@ -231,6 +248,15 @@ class HighwaySoundEngine {
     } else if (this.engineType === 'rallyturbo') {
       // 4-cylinder rally turbo 4G63 (46Hz to 365Hz punchy mid rasp)
       fundamentalHz = 46 + rpmNorm * 320;
+    } else if (this.engineType === 'v8muscle') {
+      // Crossplane American V8 (28Hz to 240Hz deep muscle rumble)
+      fundamentalHz = 28 + rpmNorm * 212;
+    } else if (this.engineType === 'gtrhero') {
+      // P60B40 Race V8 (42Hz to 385Hz race-bred howl)
+      fundamentalHz = 42 + rpmNorm * 343;
+    } else if (this.engineType === 'exoticv10') {
+      // High-revving Exotic V10 (52Hz to 460Hz screaming howl)
+      fundamentalHz = 52 + rpmNorm * 408;
     } else {
       // Inline-6 (2JZ & RB26): 3 ignition events per crank rev with deep low-end rumble (36Hz to 285Hz)
       fundamentalHz = 36 + rpmNorm * 249;
@@ -248,12 +274,25 @@ class HighwaySoundEngine {
           ? fundamentalHz * 2.0 // Deep even-order straight-six harmonic
           : this.engineType === 'rallyturbo'
           ? fundamentalHz * 1.75
+          : this.engineType === 'v8muscle'
+          ? fundamentalHz * 1.5
+          : this.engineType === 'gtrhero'
+          ? fundamentalHz * 2.0
+          : this.engineType === 'exoticv10'
+          ? fundamentalHz * 2.5
           : fundamentalHz * 1.33;
       this.oscSecondary.frequency.setTargetAtTime(secondHarmonic, now, 0.03);
     }
 
     if (this.oscSub) {
-      const subHarmonic = this.engineType === 'rotary' ? fundamentalHz * 3.0 : fundamentalHz * 0.5;
+      const subHarmonic =
+        this.engineType === 'rotary'
+          ? fundamentalHz * 3.0
+          : this.engineType === 'v8muscle'
+          ? fundamentalHz * 0.5
+          : this.engineType === 'exoticv10'
+          ? fundamentalHz * 1.25
+          : fundamentalHz * 0.5;
       this.oscSub.frequency.setTargetAtTime(subHarmonic, now, 0.035);
     }
 
@@ -262,6 +301,10 @@ class HighwaySoundEngine {
     const filterCutoff =
       this.engineType === 'rotary'
         ? 500 + rpmNorm * 3200 + loadBonus // Brighter high-end rasp for rotary
+        : this.engineType === 'v8muscle'
+        ? 280 + rpmNorm * 1900 + loadBonus // Deeper low pass for muscle
+        : this.engineType === 'gtrhero' || this.engineType === 'exoticv10'
+        ? 480 + rpmNorm * 3500 + loadBonus // Crisp aggressive upper mid
         : 340 + rpmNorm * 2500 + loadBonus;
     this.engineFilter.frequency.setTargetAtTime(filterCutoff, now, 0.035);
 
@@ -278,20 +321,28 @@ class HighwaySoundEngine {
       }
     }
 
-    // Turbo Spool Whistle & Blow-off Valve (BOV) Check (Only for Turbo & Rotary cars)
+    // Spool / Whistle / Straight-Cut Transmission Whine (M3 GTR signature dogbox whine)
     if (this.oscTurbo && this.turboGain) {
-      const boostNorm = Math.min(1.0, Math.max(0, boostPsi / 18.0));
-      const turboWhistleFreq = 2000 + boostNorm * 4200 + rpmNorm * 1400;
-      this.oscTurbo.frequency.setTargetAtTime(turboWhistleFreq, now, 0.05);
+      if (this.engineType === 'gtrhero') {
+        // M3 GTR iconic straight-cut gearbox whine whistle that climbs steeply with speed and RPM
+        const dogboxWhineFreq = 580 + rpmNorm * 2800;
+        this.oscTurbo.frequency.setTargetAtTime(dogboxWhineFreq, now, 0.04);
+        const whineVol = 0.08 + rpmNorm * 0.16 + throttle * 0.08;
+        this.turboGain.gain.setTargetAtTime(whineVol, now, 0.04);
+      } else {
+        const boostNorm = Math.min(1.0, Math.max(0, boostPsi / 18.0));
+        const turboWhistleFreq = 2000 + boostNorm * 4200 + rpmNorm * 1400;
+        this.oscTurbo.frequency.setTargetAtTime(turboWhistleFreq, now, 0.05);
 
-      const turboVol = boostNorm * (0.05 + throttle * 0.12);
-      this.turboGain.gain.setTargetAtTime(turboVol, now, 0.04);
+        const turboVol = boostNorm * (0.05 + throttle * 0.12);
+        this.turboGain.gain.setTargetAtTime(turboVol, now, 0.04);
 
-      // Detect Throttle Lift-Off under Boost -> Trigger Blow-Off Valve Flutter
-      if (this.prevThrottle > 0.55 && throttle < 0.2 && this.prevBoost > 4.5) {
-        this.playBlowOffValveFlutter(this.prevBoost);
-        this.playExhaustBackfire();
-        if (onBackfireCallback) onBackfireCallback();
+        // Detect Throttle Lift-Off under Boost -> Trigger Blow-Off Valve Flutter
+        if (this.prevThrottle > 0.55 && throttle < 0.2 && this.prevBoost > 4.5) {
+          this.playBlowOffValveFlutter(this.prevBoost);
+          this.playExhaustBackfire();
+          if (onBackfireCallback) onBackfireCallback();
+        }
       }
     }
 

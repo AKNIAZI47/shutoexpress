@@ -1,4 +1,12 @@
-export type EngineType = 'rotary' | 'vtec' | 'turbo' | 'twinturbo' | 'rallyturbo';
+export type EngineType =
+  | 'rotary'
+  | 'vtec'
+  | 'turbo'
+  | 'twinturbo'
+  | 'rallyturbo'
+  | 'v8muscle'
+  | 'gtrhero'
+  | 'exoticv10';
 
 export type CameraMode = 'touge' | 'rear' | 'hood' | 'cinematic';
 export type TransmissionMode = 'manual' | 'auto';
@@ -10,6 +18,9 @@ export interface CarSpecs {
   engineType: EngineType;
   engineName: string;
   engineDescription: string;
+  crew?: string;
+  classType?: 'Tuner' | 'Muscle' | 'Exotic';
+  tier?: 'Tier 1' | 'Tier 2' | 'Tier 3';
   imageUrl?: string;
   horsepower: number;
   weightKg: number;
@@ -23,6 +34,8 @@ export interface CarSpecs {
   bodyColor: string;
   rimColor: string;
   accentColor: string;
+  underglowColor: string;
+  vinylStyle?: string;
   topSpeedKmh: number;
 }
 

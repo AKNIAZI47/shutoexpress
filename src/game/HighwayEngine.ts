@@ -40,14 +40,21 @@ export class HighwayEngine {
   private roadGroup: THREE.Group = new THREE.Group();
   private groundGroup: THREE.Group = new THREE.Group();
   private sceneryGroup: THREE.Group = new THREE.Group();
+  private canyonGroup: THREE.Group = new THREE.Group();
   private streetlights: THREE.Group = new THREE.Group();
   private overpassesGroup: THREE.Group = new THREE.Group();
   private roadsidePropsGroup: THREE.Group = new THREE.Group();
   private trafficGroup: THREE.Group = new THREE.Group();
   private skyGroup: THREE.Group = new THREE.Group();
   private driftParticlesGroup: THREE.Group = new THREE.Group();
+  private sprayParticlesGroup: THREE.Group = new THREE.Group();
 
-  // Manga Drift Smoke Particles
+  // Need for Speed: Carbon Canyon Lighting & FX
+  private lightningLight: THREE.DirectionalLight | null = null;
+  private lightningTimer = 8.0;
+  private lightningDuration = 0;
+
+  // Manga Drift Smoke Particles & Wet Road Tire Mist Spray
   private driftParticles: Array<{
     mesh: THREE.Mesh;
     vx: number;
@@ -58,6 +65,19 @@ export class HighwayEngine {
     life: number;
     maxLife: number;
   }> = [];
+
+  private sprayParticles: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    scale: number;
+    maxScale: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+
+  private canyonSegments: THREE.Group[] = [];
 
   // Road Tracking & Meshes
   private roadSegments: THREE.Mesh[] = [];
@@ -161,6 +181,7 @@ export class HighwayEngine {
     this.buildSkyAndStars();
     this.buildGroundPlane();
     this.buildHighway();
+    this.buildCarbonCanyon();
     this.buildTokyoSkyline();
     this.buildOverpasses();
     this.buildRoadsideDetails();
@@ -171,6 +192,7 @@ export class HighwayEngine {
     // 7. Add Groups to Scene
     this.scene.add(this.skyGroup);
     this.scene.add(this.groundGroup);
+    this.scene.add(this.canyonGroup);
     this.scene.add(this.roadGroup);
     this.scene.add(this.sceneryGroup);
     this.scene.add(this.streetlights);
@@ -178,6 +200,7 @@ export class HighwayEngine {
     this.scene.add(this.roadsidePropsGroup);
     this.scene.add(this.trafficGroup);
     this.scene.add(this.driftParticlesGroup);
+    this.scene.add(this.sprayParticlesGroup);
     this.scene.add(this.playerCarGroup);
 
     // 8. Audio Init
@@ -232,24 +255,29 @@ export class HighwayEngine {
 
   // Scene Lighting
   private setupLighting() {
-    // Ambient night sky light (Deep Midnight Indigo base fill)
-    const ambientLight = new THREE.AmbientLight('#2a3759', 1.3);
+    // Ambient night sky light (Deep Midnight Indigo/Teal base fill)
+    const ambientLight = new THREE.AmbientLight('#18253d', 1.35);
     this.scene.add(ambientLight);
 
     // Directional moonlight with sharp specular highlights
-    const moonLight = new THREE.DirectionalLight('#c4b5fd', 1.3);
-    moonLight.position.set(-50, 80, 60);
+    const moonLight = new THREE.DirectionalLight('#93c5fd', 1.4);
+    moonLight.position.set(-60, 95, 60);
     this.scene.add(moonLight);
 
     // Dynamic Roadside Rim & Wet Tarmac Reflection Light (Cyan/Electric Blue)
-    const rimLight = new THREE.DirectionalLight('#38bdf8', 0.95);
-    rimLight.position.set(70, 40, -50);
+    const rimLight = new THREE.DirectionalLight('#38bdf8', 1.05);
+    rimLight.position.set(70, 45, -50);
     this.scene.add(rimLight);
 
-    // Under-viaduct warm sodium ground bounce
-    const groundBounce = new THREE.DirectionalLight('#f59e0b', 0.25);
+    // Warm sodium ground bounce
+    const groundBounce = new THREE.DirectionalLight('#f59e0b', 0.35);
     groundBounce.position.set(0, -20, 0);
     this.scene.add(groundBounce);
+
+    // Distant Canyon Storm Lightning Flash (Illuminates mountain ridges dynamically)
+    this.lightningLight = new THREE.DirectionalLight('#c7d2fe', 0);
+    this.lightningLight.position.set(50, 140, -80);
+    this.scene.add(this.lightningLight);
   }
 
   // Gradient Night Sky Dome & Twinkling Stars
@@ -695,6 +723,105 @@ export class HighwayEngine {
     }
 
     this.roadGroup.add(this.guardrails);
+  }
+
+  // Need for Speed: Carbon Canyon Cliffs, Mountain Crags & Rockfall Barriers
+  private buildCarbonCanyon() {
+    const canyonLength = 700;
+    for (let i = 0; i < 2; i++) {
+      const segment = this.createCanyonSegment(i * canyonLength, canyonLength);
+      this.canyonGroup.add(segment);
+      this.canyonSegments.push(segment);
+    }
+  }
+
+  private createCanyonSegment(startX: number, length: number): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(startX, 0, 0);
+
+    // Dark craggy canyon rock materials (Shale, granite & basalt)
+    const rockMatDark = new THREE.MeshStandardMaterial({
+      color: '#131926',
+      roughness: 0.95,
+      metalness: 0.15,
+      flatShading: true,
+    });
+
+    const rockMatLight = new THREE.MeshStandardMaterial({
+      color: '#1f293d',
+      roughness: 0.92,
+      metalness: 0.2,
+      flatShading: true,
+    });
+
+    const fenceMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      roughness: 0.4,
+      metalness: 0.85,
+    });
+
+    const chevronMat = new THREE.MeshBasicMaterial({ color: '#f59e0b' });
+    const signMat = new THREE.MeshBasicMaterial({ color: '#090d16' });
+
+    // Generate Left & Right Canyon Walls with Jagged Crags & Pinnacles
+    for (const isLeft of [true, false]) {
+      const zBase = isLeft ? -22 : 22;
+      const zOffsetSign = isLeft ? -1 : 1;
+
+      for (let x = 0; x < length; x += 18) {
+        // Multi-tiered rock formation
+        const cragHeight = 35 + ((Math.sin(x * 0.05) + Math.cos(x * 0.02) + 2) / 4) * 45;
+        const cragWidth = 24 + (x % 9) * 2;
+        const cragDepth = 20 + (x % 7) * 3;
+
+        const rockGeo = new THREE.DodecahedronGeometry(cragHeight * 0.5, 1);
+        const rock = new THREE.Mesh(rockGeo, (x / 18) % 2 === 0 ? rockMatDark : rockMatLight);
+        rock.scale.set(cragWidth / 15, cragHeight / 15, cragDepth / 15);
+        rock.position.set(x, cragHeight * 0.35, zBase + (x % 5) * zOffsetSign * 2.5);
+        rock.rotation.set((x % 3) * 0.2, (x % 5) * 0.4, (x % 4) * 0.1);
+        group.add(rock);
+
+        // Rockfall catch fence along base of canyon
+        if (x % 36 === 0) {
+          const fence = new THREE.Mesh(new THREE.BoxGeometry(32, 3.2, 0.15), fenceMat);
+          fence.position.set(x + 16, 1.8, isLeft ? -10.5 : 10.5);
+          group.add(fence);
+
+          // Support poles for fence
+          for (let fx = 0; fx < 32; fx += 8) {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.8, 6), fenceMat);
+            pole.position.set(x + fx, 1.9, isLeft ? -10.5 : 10.5);
+            group.add(pole);
+          }
+        }
+
+        // Carbon Canyon High-Vis Yellow & Black Curve Chevron Warning Signs (">>>")
+        if (x % 54 === 0) {
+          const boardGeo = new THREE.BoxGeometry(4.2, 1.8, 0.15);
+          const board = new THREE.Mesh(boardGeo, signMat);
+          board.position.set(x + 10, 3.2, isLeft ? -9.8 : 9.8);
+          if (!isLeft) board.rotation.y = Math.PI;
+
+          // Chevron Arrow Blades
+          for (let ch = -1.2; ch <= 1.2; ch += 1.2) {
+            const arr = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 3), chevronMat);
+            arr.rotation.z = isLeft ? -Math.PI / 2 : Math.PI / 2;
+            arr.position.set(x + 10 + ch, 3.2, isLeft ? -9.7 : 9.7);
+            group.add(arr);
+          }
+          group.add(board);
+        }
+
+        // Industrial Canyon Floodlight illuminating rock face
+        if (x % 90 === 0) {
+          const spot = new THREE.PointLight(isLeft ? '#38bdf8' : '#f59e0b', 0.85, 35, 1.8);
+          spot.position.set(x, 6, isLeft ? -14 : 14);
+          group.add(spot);
+        }
+      }
+    }
+
+    return group;
   }
 
   // Modern Curved Streetlights with Solid Concrete Foundation Bases & Volumetric Light Cones
@@ -1422,7 +1549,32 @@ export class HighwayEngine {
 
     const panelGapMat = new THREE.MeshBasicMaterial({ color: '#030712' });
 
+    // NFS Carbon Livery & Accent Materials
+    const heroBlueMat = new THREE.MeshStandardMaterial({
+      color: '#1d4ed8', // Iconic Hero Cobalt Blue
+      roughness: 0.25,
+      metalness: 0.72,
+    });
+    const bladeRedMat = new THREE.MeshStandardMaterial({
+      color: '#dc2626', // Darius Crimson Red Blade
+      roughness: 0.28,
+      metalness: 0.65,
+    });
+    const muscleStripeMat = new THREE.MeshStandardMaterial({
+      color: '#0a0a0a', // Matte Black Racing Stripe
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const carbonWeaveMat = new THREE.MeshStandardMaterial({
+      color: '#090d16',
+      roughness: 0.35,
+      metalness: 0.85,
+    });
+
     const carId = this.carSpecs.id;
+    const isM3Gtr = carId === 'm3-gtr-hero';
+    const isDarius = carId === 'audi-lemans-darius';
+    const isMuscle = carId === 'challenger-muscle';
     const isSupra = carId === 'supra-twin-turbo';
     const isEvo = carId === 'evo-phantom';
     const isGtr = carId === 'phantom-turbo';
@@ -1430,8 +1582,8 @@ export class HighwayEngine {
     const isVtec = carId === 'kanjo-vtec';
 
     // 1. Aerodynamic Lower Chassis & Widebody Fenders
-    const chassisWidth = isGtr ? 2.05 : isSupra ? 2.02 : isEvo ? 1.98 : isRotary ? 1.92 : 1.84;
-    const chassisLength = isVtec ? 4.1 : isEvo ? 4.38 : 4.48;
+    const chassisWidth = isDarius ? 2.12 : (isGtr || isM3Gtr || isMuscle) ? 2.08 : isSupra ? 2.02 : isEvo ? 1.98 : isRotary ? 1.92 : 1.84;
+    const chassisLength = isDarius ? 4.56 : isMuscle ? 4.62 : (isM3Gtr || isGtr || isSupra) ? 4.5 : isEvo ? 4.38 : 4.1;
     const chassisGeo = new THREE.BoxGeometry(chassisLength, 0.58, chassisWidth);
     const chassis = new THREE.Mesh(chassisGeo, bodyMat);
     chassis.position.y = 0.52;
@@ -1456,7 +1608,7 @@ export class HighwayEngine {
       metalness: 0.95,
       roughness: 0.3,
     });
-    const intercoolerWidth = isSupra || isGtr || isEvo ? 1.35 : isRotary ? 1.0 : 0.85;
+    const intercoolerWidth = isM3Gtr || isDarius || isSupra || isGtr || isEvo ? 1.35 : isRotary ? 1.0 : 0.85;
     const intercooler = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, intercoolerWidth), intercoolerMat);
     intercooler.position.set(chassisLength / 2 - 0.08, 0.38, 0);
     this.playerCarGroup.add(intercooler);
@@ -1483,11 +1635,250 @@ export class HighwayEngine {
     skirtR.position.set(0, 0.25, chassisWidth / 2 + 0.05);
     this.playerCarGroup.add(skirtL, skirtR);
 
-    // 2. Custom Cabin, Facia, Spoilers & Japanese License Plates per Model
+    // 2. Custom Cabin, Facia, Spoilers & Decals per Model
     const frontX = chassisLength / 2 + 0.01;
     const rearX = -chassisLength / 2 - 0.01;
 
-    if (isSupra) {
+    if (isM3Gtr) {
+      // =========================================================
+      // --- BMW M3 GTR E46 (Need for Speed Hero Machine) ---
+      // =========================================================
+      // Coupe Greenhouse Cabin
+      const cabinGeo = new THREE.BoxGeometry(2.4, 0.58, 1.66);
+      const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
+      cabin.position.set(-0.25, 0.98, 0);
+      this.playerCarGroup.add(cabin);
+
+      // Lightweight Carbon Fiber Roof Panel
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.05, 1.54), carbonWeaveMat);
+      roof.position.set(-0.25, 1.28, 0);
+      this.playerCarGroup.add(roof);
+
+      // Sloping fastback rear window
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.44, 1.58), tintedGlassMat);
+      slope.position.set(-1.22, 0.82, 0);
+      slope.rotation.z = 0.35;
+      this.playerCarGroup.add(slope);
+
+      // Iconic Royal Blue Hood Racing Stripes
+      const hoodStripeL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.02, 0.22), heroBlueMat);
+      hoodStripeL.position.set(frontX - 1.0, 0.82, -0.25);
+      const hoodStripeR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.02, 0.22), heroBlueMat);
+      hoodStripeR.position.set(frontX - 1.0, 0.82, 0.25);
+      this.playerCarGroup.add(hoodStripeL, hoodStripeR);
+
+      // Sweeping Blue Side Slash Vinyl on Doors & Rear Fenders
+      const sideSlashL = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 0.03), heroBlueMat);
+      sideSlashL.position.set(-0.2, 0.62, -chassisWidth / 2 - 0.02);
+      sideSlashL.rotation.y = 0.04;
+      const sideSlashR = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 0.03), heroBlueMat);
+      sideSlashR.position.set(-0.2, 0.62, chassisWidth / 2 + 0.02);
+      sideSlashR.rotation.y = -0.04;
+      this.playerCarGroup.add(sideSlashL, sideSlashR);
+
+      // Vented Bonnet with Dual Heat Extraction Louvers
+      const ventL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.28), carbonTrimMat);
+      ventL.position.set(frontX - 0.95, 0.83, -0.44);
+      const ventR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.28), carbonTrimMat);
+      ventR.position.set(frontX - 0.95, 0.83, 0.44);
+      this.playerCarGroup.add(ventL, ventR);
+
+      // Flared Box Touring Fenders on all 4 corners
+      const flareGeo = new THREE.BoxGeometry(1.2, 0.44, 0.16);
+      const fFL = new THREE.Mesh(flareGeo, bodyMat);
+      fFL.position.set(1.4, 0.54, -chassisWidth / 2 - 0.04);
+      const fFR = new THREE.Mesh(flareGeo, bodyMat);
+      fFR.position.set(1.4, 0.54, chassisWidth / 2 + 0.04);
+      const fRL = new THREE.Mesh(flareGeo, bodyMat);
+      fRL.position.set(-1.4, 0.54, -chassisWidth / 2 - 0.04);
+      const fRR = new THREE.Mesh(flareGeo, bodyMat);
+      fRR.position.set(-1.4, 0.54, chassisWidth / 2 + 0.04);
+      this.playerCarGroup.add(fFL, fFR, fRL, fRR);
+
+      // Massive Dual-Plane Carbon GT Racing Wing
+      const wingTop = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 1.96), carbonWeaveMat);
+      wingTop.position.set(-2.14, 1.42, 0);
+      wingTop.rotation.z = -0.08;
+      this.playerCarGroup.add(wingTop);
+
+      const wingStanchionL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.08), carbonTrimMat);
+      wingStanchionL.position.set(-2.08, 1.2, -0.78);
+      const wingStanchionR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.08), carbonTrimMat);
+      wingStanchionR.position.set(-2.08, 1.2, 0.78);
+      this.playerCarGroup.add(wingStanchionL, wingStanchionR);
+
+      // Carbon Wing Endplates
+      const endL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.28, 0.04), carbonTrimMat);
+      endL.position.set(-2.14, 1.42, -1.0);
+      const endR = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.28, 0.04), carbonTrimMat);
+      endR.position.set(-2.14, 1.42, 1.0);
+      this.playerCarGroup.add(endL, endR);
+
+      // Dual Side-Exit Exhausts (Right Flank under door - Signature M3 GTR layout!)
+      const sidePipeGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.25, 8).rotateX(Math.PI / 2);
+      const sp1 = new THREE.Mesh(sidePipeGeo, carbonTrimMat);
+      sp1.position.set(0.65, 0.22, chassisWidth / 2 + 0.07);
+      const sp2 = new THREE.Mesh(sidePipeGeo, carbonTrimMat);
+      sp2.position.set(0.85, 0.22, chassisWidth / 2 + 0.07);
+      this.playerCarGroup.add(sp1, sp2);
+
+      // Angel-Eye Twin Halo Xenon Projector Headlights
+      const haloMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
+      for (const sideZ of [-0.64, 0.64]) {
+        for (let h = 0; h < 2; h++) {
+          const halo = new THREE.Mesh(
+            new THREE.TorusGeometry(0.06, 0.016, 8, 14).rotateY(Math.PI / 2),
+            haloMat
+          );
+          halo.position.set(frontX + 0.02, 0.58, sideZ + (h - 0.5) * 0.16);
+          this.playerCarGroup.add(halo);
+          this.playerHeadlights.push(halo as unknown as THREE.Mesh);
+        }
+      }
+
+      // License Plates: "PALMONT 01 M3 GTR"
+      const plateF = this.createJapaneseLicensePlate('PALMONT', '01', 'ね', 'M3 GTR');
+      plateF.position.set(frontX + 0.02, 0.36, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('PALMONT', '01', 'ね', 'M3 GTR');
+      plateR.position.set(rearX - 0.02, 0.52, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
+
+    } else if (isDarius) {
+      // =========================================================
+      // --- AUDI LE MANS QUATTRO (Darius - Stacked Deck Boss) ---
+      // =========================================================
+      // Low-Slung Exotic Greenhouse Cabin
+      const cabinGeo = new THREE.BoxGeometry(2.35, 0.48, 1.62);
+      const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
+      cabin.position.set(-0.35, 0.92, 0);
+      this.playerCarGroup.add(cabin);
+
+      // Swept Aerodynamic Fastback Engine Cover with Glass Louvers
+      const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.38, 1.54), tintedGlassMat);
+      engineDeck.position.set(-1.35, 0.78, 0);
+      engineDeck.rotation.z = 0.28;
+      this.playerCarGroup.add(engineDeck);
+
+      // Signature Crimson Red Carbon Sideblade Panels
+      const bladeL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.54, 0.04), bladeRedMat);
+      bladeL.position.set(-0.55, 0.72, -chassisWidth / 2 - 0.02);
+      const bladeR = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.54, 0.04), bladeRedMat);
+      bladeR.position.set(-0.55, 0.72, chassisWidth / 2 + 0.02);
+      this.playerCarGroup.add(bladeL, bladeR);
+
+      // Red Brake Calipers & Carbon Side Intake Ducts
+      const ductL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.05), carbonTrimMat);
+      ductL.position.set(0.1, 0.65, -chassisWidth / 2 - 0.03);
+      const ductR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.05), carbonTrimMat);
+      ductR.position.set(0.1, 0.65, chassisWidth / 2 + 0.03);
+      this.playerCarGroup.add(ductL, ductR);
+
+      // Sleek Integrated Carbon Ducktail Spoiler
+      const rearAero = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 1.86), carbonWeaveMat);
+      rearAero.position.set(-2.2, 0.88, 0);
+      this.playerCarGroup.add(rearAero);
+
+      // Swept Horizontal LED Matrix Headlights
+      const ledMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+      for (const sideZ of [-0.68, 0.68]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.42), ledMat);
+        strip.position.set(frontX, 0.54, sideZ);
+        this.playerCarGroup.add(strip);
+        this.playerHeadlights.push(strip);
+      }
+
+      // Dual High-Mounted Central Oval Exhausts
+      const pipeL = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.35, 10).rotateZ(Math.PI / 2),
+        carbonTrimMat
+      );
+      pipeL.position.set(-2.28, 0.54, -0.22);
+      const pipeR = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.35, 10).rotateZ(Math.PI / 2),
+        carbonTrimMat
+      );
+      pipeR.position.set(-2.28, 0.54, 0.22);
+      this.playerCarGroup.add(pipeL, pipeR);
+
+      // License Plates: "STACKED DECK - DARIUS"
+      const plateF = this.createJapaneseLicensePlate('SILVERTON', '01', 'ね', 'DARIUS');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('SILVERTON', '01', 'ね', 'DARIUS');
+      plateR.position.set(rearX - 0.02, 0.46, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
+
+    } else if (isMuscle) {
+      // =========================================================
+      // --- DODGE CHALLENGER SRT8 (21st Street Crew - Angie) ---
+      // =========================================================
+      // Boxy, Muscular American Muscle Cabin with Thick C-Pillar
+      const cabinGeo = new THREE.BoxGeometry(2.55, 0.62, 1.74);
+      const cabin = new THREE.Mesh(cabinGeo, tintedGlassMat);
+      cabin.position.set(-0.25, 1.02, 0);
+      this.playerCarGroup.add(cabin);
+
+      // Wide C-Pillars
+      const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 0.12), bodyMat);
+      pillarL.position.set(-1.18, 0.95, -chassisWidth / 2 + 0.04);
+      const pillarR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 0.12), bodyMat);
+      pillarR.position.set(-1.18, 0.95, chassisWidth / 2 - 0.04);
+      this.playerCarGroup.add(pillarL, pillarR);
+
+      // Dual Matte Black Racing Stripes running Nose-to-Tail
+      const stripeL = new THREE.Mesh(new THREE.BoxGeometry(chassisLength * 0.92, 0.02, 0.26), muscleStripeMat);
+      stripeL.position.set(0, 0.83, -0.32);
+      const stripeR = new THREE.Mesh(new THREE.BoxGeometry(chassisLength * 0.92, 0.02, 0.26), muscleStripeMat);
+      stripeR.position.set(0, 0.83, 0.32);
+      this.playerCarGroup.add(stripeL, stripeR);
+
+      // Dual Ram-Air Hood Shaker Scoops
+      const scoopL = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.28), carbonTrimMat);
+      scoopL.position.set(frontX - 1.1, 0.86, -0.36);
+      const scoopR = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.28), carbonTrimMat);
+      scoopR.position.set(frontX - 1.1, 0.86, 0.36);
+      this.playerCarGroup.add(scoopL, scoopR);
+
+      // Quad Circular Headlights inset into dark front grille
+      const roundHeadMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+      for (const sideZ of [-0.68, 0.68]) {
+        for (let h = 0; h < 2; h++) {
+          const roundH = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.08, 0.08, 12).rotateZ(Math.PI / 2),
+            roundHeadMat
+          );
+          roundH.position.set(frontX + 0.01, 0.56, sideZ + (h - 0.5) * 0.22);
+          this.playerCarGroup.add(roundH);
+          this.playerHeadlights.push(roundH);
+        }
+      }
+
+      // Matte Black Rear Decklid Ducktail Lip Spoiler
+      const ducktail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 1.84), muscleStripeMat);
+      ducktail.position.set(-2.24, 0.86, 0);
+      ducktail.rotation.z = -0.15;
+      this.playerCarGroup.add(ducktail);
+
+      // Dual Chrome Rectangular Exhaust Cannons
+      const pipeL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.1, 0.18), carbonTrimMat);
+      pipeL.position.set(-2.3, 0.26, -0.62);
+      const pipeR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.1, 0.18), carbonTrimMat);
+      pipeR.position.set(-2.3, 0.26, 0.62);
+      this.playerCarGroup.add(pipeL, pipeR);
+
+      // License Plates: "21ST ST - ANGIE"
+      const plateF = this.createJapaneseLicensePlate('KEMPTON', '21', 'ね', 'ANGIE');
+      plateF.position.set(frontX + 0.02, 0.34, 0);
+      plateF.rotation.y = Math.PI / 2;
+      const plateR = this.createJapaneseLicensePlate('KEMPTON', '21', 'ね', 'ANGIE');
+      plateR.position.set(rearX - 0.02, 0.52, 0);
+      plateR.rotation.y = -Math.PI / 2;
+      this.playerCarGroup.add(plateF, plateR);
+
+    } else if (isSupra) {
       // ==========================================
       // --- SHINIGAMI MK4 SUPRA (Image 1 Style) ---
       // ==========================================
@@ -1905,13 +2296,14 @@ export class HighwayEngine {
     shoulderR.position.set(0, 0.78, chassisWidth / 2 + 0.01);
     this.playerCarGroup.add(hoodHighlight, shoulderL, shoulderR);
 
-    // 4D. Controlled Neon Underglow: Clean neon tube strips beneath side skirts + subtle ground pooling
-    this.playerUnderglowLight = new THREE.PointLight(this.carSpecs.accentColor, 1.2, 5.0, 2.0);
+    // 4D. NFS Carbon Neon Underglow: Ground illuminating point light + soft ground bloom
+    const underglowHex = this.carSpecs.underglowColor || this.carSpecs.accentColor || '#00f0ff';
+    this.playerUnderglowLight = new THREE.PointLight(underglowHex, 1.8, 6.5, 1.8);
     this.playerUnderglowLight.position.set(0, 0.12, 0);
     this.playerCarGroup.add(this.playerUnderglowLight);
 
     // Defined Underglow Neon Tube Line
-    const tubeMat = new THREE.MeshBasicMaterial({ color: this.carSpecs.accentColor });
+    const tubeMat = new THREE.MeshBasicMaterial({ color: underglowHex });
     const tubeGeo = new THREE.BoxGeometry(2.8, 0.04, 0.04);
     const tubeL = new THREE.Mesh(tubeGeo, tubeMat);
     tubeL.position.set(0, 0.16, -chassisWidth / 2 + 0.02);
@@ -1920,11 +2312,11 @@ export class HighwayEngine {
     this.playerCarGroup.add(tubeL, tubeR);
 
     // Subtle Ground Reflection Disc (Tightly bound underneath car body)
-    const underglowGeo = new THREE.PlaneGeometry(3.8, chassisWidth);
+    const underglowGeo = new THREE.PlaneGeometry(chassisLength * 0.9, chassisWidth * 1.2);
     const underglowMat = new THREE.MeshBasicMaterial({
-      color: this.carSpecs.accentColor,
+      color: underglowHex,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.42,
     });
     this.playerUnderglowMesh = new THREE.Mesh(underglowGeo, underglowMat);
     this.playerUnderglowMesh.rotation.x = -Math.PI / 2;
@@ -1951,9 +2343,26 @@ export class HighwayEngine {
     }
 
     // 6. Dual-Layer Fiery Exhaust Tailpipe Flame
-    const exhaustZ = isGtr || isSupra || isEvo ? 0.65 : isRotary ? 0.55 : 0.6;
+    let flameX = rearX - 0.45;
+    let flameZ = 0.62;
+    let flameRotY = 0;
+
+    if (isM3Gtr) {
+      // M3 GTR side-exit exhaust flame spitting outward from right door!
+      flameX = 0.75;
+      flameZ = chassisWidth / 2 + 0.35;
+      flameRotY = Math.PI / 2;
+    } else if (isDarius) {
+      flameX = rearX - 0.45;
+      flameZ = 0;
+    } else if (isRotary) {
+      flameX = rearX - 0.45;
+      flameZ = 0.55;
+    }
+
     this.playerExhaustFlame = new THREE.Group();
-    this.playerExhaustFlame.position.set(rearX - 0.45, 0.28, exhaustZ);
+    this.playerExhaustFlame.position.set(flameX, 0.28, flameZ);
+    this.playerExhaustFlame.rotation.y = flameRotY;
 
     const innerFlame = new THREE.Mesh(
       new THREE.ConeGeometry(0.1, 0.6, 8).rotateZ(-Math.PI / 2),
@@ -1969,7 +2378,7 @@ export class HighwayEngine {
     this.playerCarGroup.add(this.playerExhaustFlame);
 
     this.flameLight = new THREE.PointLight('#f97316', 0, 7);
-    this.flameLight.position.set(rearX - 0.45, 0.35, exhaustZ);
+    this.flameLight.position.set(flameX, 0.35, flameZ);
     this.playerCarGroup.add(this.flameLight);
 
     // Initial Position
@@ -2426,6 +2835,8 @@ export class HighwayEngine {
     this.updateTraffic(delta);
     this.updateScenery();
     this.updateDriftParticles(delta);
+    this.updateSprayParticles(delta);
+    this.updateLightning(delta);
     this.updateCamera(delta);
 
     // Render with Bloom Post-Processing
@@ -2568,6 +2979,12 @@ export class HighwayEngine {
     if (isDrifting || isHardBraking) {
       this.spawnDriftParticle(this.playerX - 1.2, this.playerZ - 0.75, laneDiff);
       this.spawnDriftParticle(this.playerX - 1.2, this.playerZ + 0.75, laneDiff);
+    }
+
+    // NFS Carbon Wet Asphalt Rear Tire Mist Spray
+    if (this.playerSpeed > 13) {
+      this.spawnSprayParticle(this.playerX - 1.8, this.playerZ - 0.75);
+      this.spawnSprayParticle(this.playerX - 1.8, this.playerZ + 0.75);
     }
 
     // Spin Player Wheels
@@ -2778,6 +3195,14 @@ export class HighwayEngine {
       }
     }
 
+    // Carbon Canyon Cliff Segments
+    const canyonLength = 700;
+    for (const canyon of this.canyonSegments) {
+      if (canyon.position.x < this.playerX - canyonLength) {
+        canyon.position.x += canyonLength * 2;
+      }
+    }
+
     // Streetlights
     this.streetlights.children.forEach((pole) => {
       if (pole.position.x < this.playerX - 80) {
@@ -2861,6 +3286,77 @@ export class HighwayEngine {
 
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
       mat.opacity = THREE.MathUtils.lerp(0.5, 0.0, progress);
+    }
+  }
+
+  // Wet Asphalt Tire Spray Mist Spawner
+  private spawnSprayParticle(x: number, z: number) {
+    if (this.sprayParticles.length > 56) return;
+
+    const size = 0.16 + Math.random() * 0.22;
+    const geo = new THREE.SphereGeometry(size, 4, 4);
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#cbd5e1',
+      transparent: true,
+      opacity: 0.35,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x + (Math.random() - 0.5) * 0.2, 0.2 + Math.random() * 0.15, z + (Math.random() - 0.5) * 0.3);
+    this.sprayParticlesGroup.add(mesh);
+
+    this.sprayParticles.push({
+      mesh,
+      vx: -this.playerSpeed * 0.5 - (2 + Math.random() * 3),
+      vy: 0.45 + Math.random() * 0.6,
+      vz: (Math.random() - 0.5) * 1.6,
+      scale: 1.0,
+      maxScale: 2.2 + Math.random() * 1.0,
+      life: 0,
+      maxLife: 0.42 + Math.random() * 0.25,
+    });
+  }
+
+  // Tire Spray Mist Simulation Loop
+  private updateSprayParticles(delta: number) {
+    for (let i = this.sprayParticles.length - 1; i >= 0; i--) {
+      const p = this.sprayParticles[i];
+      p.life += delta;
+
+      if (p.life >= p.maxLife) {
+        this.sprayParticlesGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        (p.mesh.material as THREE.Material).dispose();
+        this.sprayParticles.splice(i, 1);
+        continue;
+      }
+
+      const progress = p.life / p.maxLife;
+      p.mesh.position.x += p.vx * delta;
+      p.mesh.position.y += p.vy * delta;
+      p.mesh.position.z += p.vz * delta;
+
+      const currentScale = THREE.MathUtils.lerp(1.0, p.maxScale, progress);
+      p.mesh.scale.set(currentScale, currentScale, currentScale);
+
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = THREE.MathUtils.lerp(0.35, 0.0, progress);
+    }
+  }
+
+  // Need for Speed: Carbon Canyon Lightning Flash
+  private updateLightning(delta: number) {
+    if (!this.lightningLight) return;
+    this.lightningTimer -= delta;
+
+    if (this.lightningDuration > 0) {
+      this.lightningDuration -= delta;
+      if (this.lightningDuration <= 0) {
+        this.lightningLight.intensity = 0;
+      }
+    } else if (this.lightningTimer <= 0) {
+      this.lightningLight.intensity = 1.6 + Math.random() * 0.9;
+      this.lightningDuration = 0.09 + Math.random() * 0.12;
+      this.lightningTimer = 8.5 + Math.random() * 9.5;
     }
   }
 

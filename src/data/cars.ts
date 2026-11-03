@@ -7,114 +7,165 @@ import evoImage from '../assets/images/evo_anime_touge_1787997311792.jpg';
 
 export const HIGHWAY_CARS: CarSpecs[] = [
   {
-    id: 'supra-twin-turbo',
-    name: 'Shinigami MK4 Supra',
-    codename: '2JZ-GTE TWIN-TURBO',
-    engineType: 'twinturbo',
-    engineName: '3.0L Sequential Twin-Turbo Inline-6',
+    id: 'm3-gtr-hero',
+    name: 'BMW M3 GTR E46',
+    codename: 'PALMONT HERO SPEC',
+    crew: 'Hero Machine',
+    classType: 'Exotic',
+    tier: 'Tier 3',
+    engineType: 'gtrhero',
+    engineName: '4.0L P60B40 Race V8 + Dogbox Whine',
     engineDescription:
-      'Legendary bulletproof 2JZ highway powerhouse. Features triple circular halo projector headlights, polished step-lip chrome rims, aggressive aero hoop wing, and Hiroshima JDM license plate.',
+      'The legendary prologue hero machine from Need for Speed Carbon and Most Wanted. Features screaming 4.0L V8 roar, straight-cut dog-ring transmission whine whistle, carbon fiber roof, dual vented bonnet, side-exit exhausts, and iconic blue vinyl livery.',
+    imageUrl: phantomImage,
+    horsepower: 445,
+    weightKg: 1350,
+    idleRpm: 1100,
+    redlineRpm: 8800,
+    hasTurbo: false,
+    maxBoostPsi: 0,
+    gearRatios: [3.45, 2.32, 1.74, 1.38, 1.12, 0.91],
+    finalDriveRatio: 3.62,
+    bodyColor: '#c0c8d0', // Titanium Silver Metallic
+    rimColor: '#f1f5f9', // Chrome Lip Multi-Spoke
+    accentColor: '#1d4ed8', // Hero Royal Blue Vinyl
+    underglowColor: '#00f0ff', // Vivid Ice Blue Neon
+    vinylStyle: 'Hero Cobalt Blue Striping & Side Cutouts',
+    topSpeedKmh: 325,
+  },
+  {
+    id: 'audi-lemans-darius',
+    name: 'Audi Le Mans quattro',
+    codename: 'DARIUS / STACKED DECK',
+    crew: 'Stacked Deck',
+    classType: 'Exotic',
+    tier: 'Tier 3',
+    engineType: 'exoticv10',
+    engineName: '5.0L Twin-Turbo FSI V10',
+    engineDescription:
+      'The apex boss vehicle of Palmont City, piloted by Darius. Screaming high-revving mid-engine twin-turbo V10 with brutal all-wheel launch, sleek carbon sideblades, swept LED headlights, and aerodynamic underfloor ground-effects.',
     imageUrl: supraImage,
-    horsepower: 340,
-    weightKg: 1490,
-    idleRpm: 900,
-    redlineRpm: 8400,
+    horsepower: 610,
+    weightKg: 1530,
+    idleRpm: 950,
+    redlineRpm: 8600,
     hasTurbo: true,
-    maxBoostPsi: 18.5,
-    gearRatios: [3.827, 2.36, 1.685, 1.312, 1.0, 0.793],
-    finalDriveRatio: 3.266,
-    bodyColor: '#dc2626', // Candy Crimson Red
-    rimColor: '#f1f5f9', // Polished Chrome Lip
-    accentColor: '#f43f5e',
-    topSpeedKmh: 310,
+    maxBoostPsi: 19.5,
+    gearRatios: [3.64, 2.38, 1.72, 1.34, 1.05, 0.84],
+    finalDriveRatio: 3.25,
+    bodyColor: '#0f172a', // Metallic Obsidian Black
+    rimColor: '#94a3b8', // Smoked Gunmetal Rims
+    accentColor: '#dc2626', // Crimson Red Blade & Calipers
+    underglowColor: '#ef4444', // Sinister Blood Red Neon
+    vinylStyle: 'Stacked Deck Carbon Accents & Red Pinstripes',
+    topSpeedKmh: 345,
   },
   {
     id: 'evo-phantom',
-    name: 'Touge Monster Evo V',
-    codename: '4G63-T RALLY AWD',
+    name: 'Lancer Evolution IX MR',
+    codename: 'BUSHIDO / TUNER SPEC',
+    crew: 'Bushido',
+    classType: 'Tuner',
+    tier: 'Tier 2',
     engineType: 'rallyturbo',
-    engineName: '2.0L Turbocharged DOHC 16V',
+    engineName: '2.0L 4G63-T MIVEC Turbo',
     engineDescription:
-      'WRC homologation monster tuned for midnight Touge runs. Massive bumper rally fog lights, NACA hood extractors, high rally wing, and aggressive anti-lag boost spool.',
+      'Kenji-crew tuned Touge and highway assault weapon. Violent anti-lag turbo spool, aggressive WRC vented carbon hood, roof vortex generator fins, rally bumper fogs, and razor-sharp lane weaves.',
     imageUrl: evoImage,
-    horsepower: 295,
-    weightKg: 1260,
+    horsepower: 385,
+    weightKg: 1280,
     idleRpm: 1050,
     redlineRpm: 8500,
     hasTurbo: true,
-    maxBoostPsi: 17.0,
+    maxBoostPsi: 21.0,
     gearRatios: [2.785, 1.95, 1.407, 1.031, 0.761, 0.65],
     finalDriveRatio: 4.529,
     bodyColor: '#cbd5e1', // Scotia Silver Metallic
-    rimColor: '#d97706', // Anodized Bronze Rims
-    accentColor: '#38bdf8',
-    topSpeedKmh: 272,
+    rimColor: '#d97706', // Volk Anodized Bronze
+    accentColor: '#06b6d4', // Electric Teal Graphics
+    underglowColor: '#06b6d4', // Electric Teal Neon
+    vinylStyle: 'Bushido Cyber Tribal & Carbon Hood',
+    topSpeedKmh: 288,
   },
   {
-    id: 'phantom-turbo',
-    name: 'Midnight Phantom GT-R',
-    codename: 'RB26 HIGHWAY MONSTER',
-    engineType: 'turbo',
-    engineName: '2.6L Twin-Turbocharged Inline-6',
+    id: 'challenger-muscle',
+    name: 'Dodge Challenger SRT8',
+    codename: '21ST STREET / ANGIE SPEC',
+    crew: '21st Street',
+    classType: 'Muscle',
+    tier: 'Tier 2',
+    engineType: 'v8muscle',
+    engineName: '6.1L HEMI V8 Crossplane',
     engineDescription:
-      'Legendary highway weapon with a deep, authoritative straight-six rumble, massive boost build, and signature blow-off valve flutter on every gear shift and lift-off.',
-    imageUrl: phantomImage,
-    horsepower: 330,
-    weightKg: 1530,
-    idleRpm: 950,
-    redlineRpm: 8200,
-    hasTurbo: true,
-    maxBoostPsi: 18.0,
-    gearRatios: [3.827, 2.36, 1.685, 1.312, 1.0, 0.793],
-    finalDriveRatio: 3.545,
-    bodyColor: '#0284c7', // Bayside Midnight Blue
-    rimColor: '#d97706', // Classic Anodized Gold
-    accentColor: '#a855f7',
-    topSpeedKmh: 295,
+      'Pure American brute force from Angie’s 21st Street crew. Earth-shattering crossplane V8 rumble, massive low-end torque, dual hood air scoops, matte black racing stripes, deep dish rims, and savage straight-line punch.',
+    imageUrl: kanjoImage,
+    horsepower: 425,
+    weightKg: 1680,
+    idleRpm: 800,
+    redlineRpm: 6800,
+    hasTurbo: false,
+    maxBoostPsi: 0,
+    gearRatios: [3.59, 2.19, 1.41, 1.0, 0.83, 0.67],
+    finalDriveRatio: 3.06,
+    bodyColor: '#b91c1c', // TorRed Flame Gloss
+    rimColor: '#f8fafc', // Polished Chrome Dish
+    accentColor: '#0a0a0a', // Matte Black Racing Stripes
+    underglowColor: '#f59e0b', // Hot Amber Orange Neon
+    vinylStyle: '21st Street Dual Hood Stripes',
+    topSpeedKmh: 290,
   },
   {
     id: 'apex-rotary',
-    name: 'Apex RX-Rotary',
-    codename: 'RE-SPIRIT 13B',
+    name: 'Mazda RX-7 FD Spirit R',
+    codename: 'KENJI BUSHIDO APEX',
+    crew: 'Bushido',
+    classType: 'Tuner',
+    tier: 'Tier 2',
     engineType: 'rotary',
     engineName: '1.3L Twin-Rotor Sequential Turbo',
     engineDescription:
-      'High-revving rotary powerplant known for its unique buzzing, raspy exhaust harmonics, featherweight inertia, and lightning-fast throttle response.',
+      'Kenji’s prized Bushido crew drift and Touge masterpiece. Screaming 9,000 RPM twin-rotor acoustic rasp, lightweight chassis, candy green tuner pearl coat, carbon fiber diffuser, and rapid sequential turbo boost.',
     imageUrl: apexImage,
-    horsepower: 280,
-    weightKg: 1240,
+    horsepower: 340,
+    weightKg: 1220,
     idleRpm: 1100,
     redlineRpm: 9000,
     hasTurbo: true,
-    maxBoostPsi: 14.5,
+    maxBoostPsi: 16.5,
     gearRatios: [3.483, 2.015, 1.391, 1.0, 0.762, 0.62],
     finalDriveRatio: 4.1,
-    bodyColor: '#e11d48', // Vibrant Crimson Red
-    rimColor: '#f1f5f9', // Polished Silver
-    accentColor: '#f43f5e',
-    topSpeedKmh: 265,
+    bodyColor: '#059669', // Candy Emerald Green
+    rimColor: '#fbbf24', // Anodized Gold
+    accentColor: '#fbbf24', // Gold Tribal Graphics
+    underglowColor: '#10b981', // Vivid Emerald Green Neon
+    vinylStyle: 'Bushido Tribal Green & Gold Aero Kit',
+    topSpeedKmh: 278,
   },
   {
-    id: 'kanjo-vtec',
-    name: 'Kanjo V-Spec Hatch',
-    codename: 'B18C SCREAMER',
-    engineType: 'vtec',
-    engineName: '1.8L DOHC VTEC Naturally Aspirated',
+    id: 'supra-twin-turbo',
+    name: 'Shinigami MK4 Supra RZ',
+    codename: 'MIDNIGHT 2JZ HIGHWAY BEAST',
+    crew: 'Midnight Kings',
+    classType: 'Tuner',
+    tier: 'Tier 3',
+    engineType: 'twinturbo',
+    engineName: '3.0L Sequential Twin-Turbo 2JZ-GTE',
     engineDescription:
-      'High-compression naturally aspirated screamer. Crisp and agile at lower revs, switching cam lobes at 5,800 RPM for an unmistakable race-engine scream.',
-    imageUrl: kanjoImage,
-    horsepower: 220,
-    weightKg: 1060,
+      'The undisputed king of the Tokyo expressway and Palmont bypass. Bulletproof 2JZ twin-turbo with polished step-lip wheels, triple halo projector headlights, TRD vented carbon hood, and blistering 320+ km/h pull.',
+    imageUrl: supraImage,
+    horsepower: 410,
+    weightKg: 1470,
     idleRpm: 900,
-    redlineRpm: 8600,
-    vtecCrossoverRpm: 5800,
-    hasTurbo: false,
-    maxBoostPsi: 0,
-    gearRatios: [3.23, 2.105, 1.458, 1.107, 0.848, 0.71],
-    finalDriveRatio: 4.4,
-    bodyColor: '#f8fafc', // Championship Pearl White
-    rimColor: '#1e293b', // Gunmetal Bronze
-    accentColor: '#06b6d4',
-    topSpeedKmh: 238,
+    redlineRpm: 8400,
+    hasTurbo: true,
+    maxBoostPsi: 19.0,
+    gearRatios: [3.827, 2.36, 1.685, 1.312, 1.0, 0.793],
+    finalDriveRatio: 3.266,
+    bodyColor: '#991b1b', // Candy Ruby Wine
+    rimColor: '#f1f5f9', // Polished Chrome Lip
+    accentColor: '#f43f5e',
+    underglowColor: '#a855f7', // Electric Purple Neon
+    vinylStyle: 'TRD Carbon Bonnet & High Hoop Wing',
+    topSpeedKmh: 320,
   },
 ];

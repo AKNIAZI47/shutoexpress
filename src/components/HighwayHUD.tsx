@@ -122,35 +122,62 @@ export const HighwayHUD: React.FC<HighwayHUDProps> = ({
       <div className="flex flex-wrap justify-between items-start gap-3 z-10">
         {/* Left Header: Japanese Route & Car Spec Pod */}
         <div className="flex items-center gap-3">
-          {/* Shuto Route Badge */}
-          <div className="hidden sm:flex items-center space-x-3 p-2.5 px-4 rounded-2xl bg-slate-950/85 backdrop-blur-md border border-slate-800 shadow-xl">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 border border-emerald-400/60 flex items-center justify-center font-black text-white text-xs tracking-tighter">
-              C1
+          {/* Palmont Carbon Canyon Route Badge */}
+          <div className="hidden sm:flex items-center space-x-3 p-2.5 px-4 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-800 shadow-xl">
+            <div className="w-8 h-8 rounded-lg bg-red-600 border border-red-400/60 flex items-center justify-center font-black text-white text-xs tracking-tighter shadow-[0_0_12px_rgba(239,68,68,0.5)]">
+              NFS
             </div>
             <div>
-              <div className="text-[9px] font-mono font-bold text-slate-400 tracking-wider uppercase flex items-center gap-1.5">
-                <Compass className="w-3 h-3 text-emerald-400" />
-                首都高速 都心環状線
+              <div className="text-[9px] font-mono font-bold text-amber-400 tracking-wider uppercase flex items-center gap-1.5">
+                <Compass className="w-3 h-3 text-cyan-400" />
+                PALMONT CITY // CARBON CANYON
               </div>
-              <div className="text-xs font-black text-slate-200 tracking-wide">
-                SHUTO EXPRESSWAY C1 INNER
+              <div className="text-xs font-black text-slate-200 tracking-wide flex items-center gap-2">
+                <span>{carSpecs.crew || 'STACKED DECK'}</span>
+                <span className="text-[9px] font-mono text-cyan-400 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700">
+                  {carSpecs.classType || 'TUNER'}
+                </span>
               </div>
             </div>
           </div>
 
           {/* Car Engine & Model Badge */}
-          <div className="p-3 px-4 rounded-2xl bg-slate-900/85 backdrop-blur-md border border-slate-800 shadow-xl flex items-center space-x-3.5">
+          <div className="p-3 px-4 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-800 shadow-xl flex items-center space-x-3.5">
             <div>
               <div className="text-[9px] font-black tracking-widest text-cyan-400 uppercase flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                {carSpecs.engineName}
+                <span
+                  className="w-2.5 h-2.5 rounded-full animate-pulse"
+                  style={{
+                    backgroundColor: carSpecs.underglowColor || '#00f0ff',
+                    boxShadow: `0 0 10px ${carSpecs.underglowColor || '#00f0ff'}`,
+                  }}
+                />
+                <span>{carSpecs.engineName}</span>
               </div>
               <div className="text-lg font-black italic tracking-wide text-white">
                 {carSpecs.name}
               </div>
             </div>
 
-            {/* VTEC or Turbo Active Lamp */}
+            {/* Special Engine Feature Lamps */}
+            {carSpecs.engineType === 'gtrhero' && (
+              <div className="px-2.5 py-1.5 rounded-xl border bg-blue-950/80 text-blue-300 border-blue-400 text-[10px] font-mono font-black uppercase tracking-wider shadow-[0_0_15px_rgba(59,130,246,0.6)]">
+                DOGBOX
+              </div>
+            )}
+
+            {carSpecs.engineType === 'v8muscle' && (
+              <div className="px-2.5 py-1.5 rounded-xl border bg-amber-950/80 text-amber-300 border-amber-400 text-[10px] font-mono font-black uppercase tracking-wider shadow-[0_0_15px_rgba(245,158,11,0.6)]">
+                HEMI V8
+              </div>
+            )}
+
+            {carSpecs.engineType === 'exoticv10' && (
+              <div className="px-2.5 py-1.5 rounded-xl border bg-rose-950/80 text-rose-300 border-rose-400 text-[10px] font-mono font-black uppercase tracking-wider shadow-[0_0_15px_rgba(244,63,94,0.6)]">
+                V10 FSI
+              </div>
+            )}
+
             {carSpecs.engineType === 'vtec' && (
               <div
                 className={`px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider transition-all duration-150 ${
